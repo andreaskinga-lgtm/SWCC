@@ -79,7 +79,8 @@ if (startupFailure) {
   app.whenReady().then(async () => {
     try {
       const { updater, available } = await loadUpdateProvider();
-      updateCoordinator = createUpdateCoordinator(updater, app.getVersion(), available);
+      updateCoordinator = createUpdateCoordinator(updater, app.getVersion(), available, join(storageRoot, 'updates'));
+      await updateCoordinator.initialize();
       const directory = fileURLToPath(new URL('.', import.meta.url));
       application = openApplication(storageRoot, {}, {
         openExternal: url => shell.openExternal(url),
@@ -242,6 +243,16 @@ if (startupFailure) {
         if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
         if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Update checking is not ready.' } };
         return updateCoordinator.checkForUpdates();
+      });
+      ipcMain.handle('swcc:download-update', event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Updates are not ready.' } };
+        return updateCoordinator.downloadUpdate();
+      });
+      ipcMain.handle('swcc:cancel-update-download', event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Updates are not ready.' } };
+        return updateCoordinator.cancelUpdateDownload();
       });
       const readerActive = () => Boolean(window?.isVisible() && window.isFocused() && !window.isMinimized());
       ipcMain.handle('swcc:reader-active', event => trusted(event)

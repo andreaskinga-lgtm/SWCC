@@ -26,6 +26,8 @@ const operations: DesktopOperations = {
   getState: () => invoke('swcc:get-state'),
   getUpdateState: () => invoke('swcc:get-update-state', undefined, 'The desktop connection failed. Restart SWCC to check for updates.'),
   checkForUpdates: () => invoke('swcc:check-for-updates', undefined, 'The desktop connection failed. Restart SWCC before retrying the update check.'),
+  downloadUpdate: () => invoke('swcc:download-update', undefined, 'The desktop connection failed. Restart SWCC before retrying the update download.'),
+  cancelUpdateDownload: () => invoke('swcc:cancel-update-download', undefined, 'The desktop connection failed. Restart SWCC before retrying cancellation.'),
   onUpdateStateChanged: handler => {
     const listener = (_event: Electron.IpcRendererEvent, state: UpdateState) => handler(state);
     ipcRenderer.on('swcc:update-state-changed', listener);

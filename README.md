@@ -22,6 +22,8 @@ Check the [releases page](https://github.com/andreaskinga-lgtm/SWCC/releases) fo
 
 Records and evidence are stored locally. Use **Settings → Backup & Restore → Create full backup** to save a copy outside the app's storage, preferably on another device. Backups are not encrypted; annual PDF and portfolio exports are not restorable full-app backups.
 
+**Settings → Updates** shows the running version. Checking does not download; an available update has a separate **Download update** action with progress, cancellation, and retry. Verified downloads survive reopening, but ordinary closing or reopening never installs them. Update preparation requires an updater-enabled published release; manual installers remain available.
+
 ## Build and run from source
 
 Install Node.js 22.12+ or 24+ with npm, then clone the repository:

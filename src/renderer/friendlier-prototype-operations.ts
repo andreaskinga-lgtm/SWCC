@@ -114,6 +114,8 @@ export function createPrototypeOperations() {
     getState: async () => ok(appState()),
     getUpdateState: async () => ok({ currentVersion: '0.2.0', status: 'unavailable', message: 'Updates are unavailable in this prototype.' }),
     checkForUpdates: unavailable,
+    downloadUpdate: unavailable,
+    cancelUpdateDownload: unavailable,
     onUpdateStateChanged: () => () => {},
     acknowledgeStorage: async () => ok(appState()),
     openYear: async id => { selectedId = id; const pkg = record(id); publish(); return ok(pkg); },

@@ -1,17 +1,20 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import yauzl from 'yauzl';
 import { closeDesktop, desktopEnvironment } from './environment.js';
+import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
 
 let desktop: ElectronApplication;
 let page: Page;
 let root: string;
 let updaterLog: string;
+let backupOutput: string | undefined;
 
-async function openUpdates(scenario: string | null, version = '0.3.0') {
-  root = resolve('.work', `desktop-updates-${randomUUID()}`);
+async function openUpdates(scenario: string | null, version = '0.3.0', reopen = false) {
+  if (!reopen) root = resolve('.work', `desktop-updates-${randomUUID()}`);
   mkdirSync(root, { recursive: true });
   updaterLog = resolve(root, 'updater.log');
   const updaterEnvironment = scenario ? {
@@ -32,7 +35,8 @@ async function openUpdates(scenario: string | null, version = '0.3.0') {
   page = await desktop.firstWindow();
   await page.context().setOffline(true);
   expect(page.url()).toMatch(/^file:/);
-  await page.getByRole('button', { name: 'I understand' }).click();
+  const acknowledge = page.getByRole('button', { name: 'I understand' });
+  if (await acknowledge.isVisible()) await acknowledge.click();
   const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
   await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
 }
@@ -40,6 +44,10 @@ async function openUpdates(scenario: string | null, version = '0.3.0') {
 test.afterEach(async () => {
   if (desktop) await closeDesktop(desktop);
   if (root) rmSync(root, { recursive: true, force: true });
+  if (backupOutput) {
+    rmSync(backupOutput, { force: true });
+    backupOutput = undefined;
+  }
 });
 
 test('checking discovers a newer stable release without downloading it', async () => {
@@ -50,7 +58,8 @@ test('checking discovers a newer stable release without downloading it', async (
   await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Checking for updates');
   await expect(page.getByRole('status', { name: 'Update status' }))
     .toContainText('Version 0.3.0 is available');
-  await expect(page.getByRole('button', { name: /download update|restart to update/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download update', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /restart to update/i })).toHaveCount(0);
 
   const calls = readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   expect(calls).toEqual([{
@@ -60,6 +69,204 @@ test('checking discovers a newer stable release without downloading it', async (
     allowPrerelease: false,
     allowDowngrade: false,
   }]);
+});
+
+test('explicit download shows progress and verified readiness without installing', async () => {
+  await openUpdates('available');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  const progress = page.getByRole('progressbar', { name: 'Update download' });
+  await expect(progress).toHaveAttribute('value', '50');
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('50%');
+  await expect(page.getByRole('button', { name: 'Check for updates', exact: true })).toBeDisabled();
+  await expect(page.getByRole('status', { name: 'Update status' }))
+    .toContainText('Version 0.3.0 is ready');
+  const calls = readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(calls.map(call => call.type)).toEqual(['check', 'download']);
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+});
+
+test('an invalid downloaded payload cannot become ready and can be explicitly retried', async () => {
+  await openUpdates('invalid');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' }))
+    .toContainText('Update download failed');
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('integrity');
+  await page.waitForTimeout(200);
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download']);
+  await page.getByRole('button', { name: 'Retry download', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+});
+
+test('a verified update survives ordinary exit and reopening offline without another download', async () => {
+  await openUpdates('available');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  await desktop.close();
+  await openUpdates('failure', '0.3.0', true);
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  await expect(page.getByText('Current version: 0.2.0')).toBeVisible();
+  await desktop.close();
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download']);
+});
+
+for (const corruption of ['missing', 'partial', 'integrity', 'incompatible', 'invalid record'] as const) {
+  test(`a ${corruption} cached update is not reported ready after reopening`, async () => {
+    await openUpdates('available');
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await page.getByRole('button', { name: 'Download update', exact: true }).click();
+    await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+    await desktop.close();
+
+    const recordPath = resolve(root, 'updates/ready.json');
+    const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    const artifact = record.artifacts[0].path;
+    if (corruption === 'missing') rmSync(artifact);
+    if (corruption === 'partial') writeFileSync(artifact, 'Partial');
+    if (corruption === 'integrity') writeFileSync(artifact, Buffer.alloc(record.artifacts[0].size, 0));
+    if (corruption === 'incompatible') writeFileSync(recordPath, JSON.stringify({ ...record, arch: 'unsupported' }));
+    if (corruption === 'invalid record') writeFileSync(recordPath, '{invalid');
+
+    await openUpdates('available', '0.3.0', true);
+    await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Update cache failed');
+    await expect(page.getByRole('status', { name: 'Update status' })).toContainText('download again');
+    await expect(page.getByRole('button', { name: 'Check for updates', exact: true })).toBeEnabled();
+    expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+      .toEqual(['check', 'download']);
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await page.getByRole('button', { name: 'Download update', exact: true }).click();
+    await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  });
+}
+
+test('cancelling a download rejects late completion and never retries without a fresh request', async () => {
+  await openUpdates('cancelled-late');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel download', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Download cancelled');
+  await expect(page.getByRole('button', { name: 'Download update', exact: true })).toBeEnabled();
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download', 'cancel']);
+  await desktop.close();
+  await openUpdates('available', '0.3.0', true);
+  await expect(page.getByRole('status', { name: 'Update status' })).not.toContainText('Version 0.3.0 is ready');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+});
+
+test('an interrupted download ignores a stale completion event and leaves the app usable', async () => {
+  await openUpdates('interrupted');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' }))
+    .toContainText('Update download failed. The controlled download was interrupted.');
+  await expect(page.getByRole('button', { name: 'Retry download', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Retry download', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+});
+
+test('the bridge coalesces downloads and rejects a competing check', async () => {
+  await openUpdates('available');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Download update', exact: true })).toBeEnabled();
+  const results = await page.evaluate(() => Promise.all([
+    window.swcc.downloadUpdate(), window.swcc.downloadUpdate(), window.swcc.checkForUpdates(),
+  ]));
+  expect(results).toEqual([
+    { ok: true, value: { currentVersion: '0.2.0', status: 'ready', candidateVersion: '0.3.0' } },
+    { ok: true, value: { currentVersion: '0.2.0', status: 'ready', candidateVersion: '0.3.0' } },
+    { ok: false, error: { code: 'UPDATE', message: 'Wait for the update download to finish.' } },
+  ]);
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download']);
+});
+
+test('the real macOS updater downloads and verifies without staging a native install on ordinary exit', async () => {
+  test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+  await openUpdates('upstream');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  await desktop.close();
+  await openUpdates('failure', '0.3.0', true);
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  await desktop.close();
+  const calls = readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(calls.filter(call => call.type === 'request').map(call => call.path))
+    .toEqual(['/latest-mac.yml', `/SWCC-0.3.0-${process.platform}-${process.arch}.zip`]);
+  expect(calls.filter(call => call.type === 'native-feed')).toHaveLength(1);
+  expect(calls.filter(call => /native-check|install/.test(call.type))).toEqual([]);
+});
+
+test('the real macOS updater rejects an upstream checksum mismatch rather than reporting ready', async () => {
+  test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+  await openUpdates('upstream-invalid');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Update download failed');
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('sha512 checksum mismatch');
+  await expect(page.getByRole('button', { name: 'Retry download', exact: true })).toBeEnabled();
+  const calls = readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(calls.filter(call => /native-|install/.test(call.type))).toEqual([]);
+});
+
+test('full backup and dataset replacement exclude and preserve installation-owned readiness', async () => {
+  await openUpdates('available');
+  const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
+  await navigation.getByRole('button', { name: 'All years', exact: true }).click();
+  await page.getByLabel('New package year').fill('2024');
+  await page.getByLabel('New package year').press('Enter');
+  await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  await sections.getByRole('button', { name: 'Backup & Restore', exact: true }).click();
+  const archivePath = backupOutput = `${root}-saved.swcc-backup.zip`;
+  await desktop.evaluate(({ dialog }, path) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, archivePath);
+  await page.getByRole('button', { name: 'Create full backup', exact: true }).click();
+  await expectActionFeedback(page, 'Full backup saved');
+  await dismissActionFeedback(page);
+  const entries = await new Promise<string[]>((resolveEntries, reject) => {
+    yauzl.open(archivePath, { lazyEntries: true }, (error, archive) => {
+      if (error || !archive) { reject(error); return; }
+      const names: string[] = [];
+      archive.on('entry', entry => { names.push(entry.fileName); archive.readEntry(); });
+      archive.on('end', () => resolveEntries(names));
+      archive.on('error', reject);
+      archive.readEntry();
+    });
+  });
+  expect(entries.some(name => /updates|ready\.json|controlled-updater-cache/.test(name))).toBe(false);
+  await navigation.getByRole('button', { name: 'All years', exact: true }).click();
+  await page.getByLabel('New package year').fill('2026');
+  await page.getByLabel('New package year').press('Enter');
+  await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
+  await sections.getByRole('button', { name: 'Backup & Restore', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview full backup', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Preview full-app restore' })
+    .getByRole('button', { name: 'Replace all years', exact: true }).click();
+  await expectActionFeedback(page, 'All years restored');
+  await dismissActionFeedback(page);
+  const restored = await page.evaluate(() => window.swcc.getState());
+  expect(restored).toMatchObject({ ok: true, value: { years: [{ year: 2024 }] } });
+  await sections.getByRole('button', { name: 'Updates', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  await desktop.close();
+  await openUpdates('failure', '0.3.0', true);
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download']);
 });
 
 for (const [description, version] of [
