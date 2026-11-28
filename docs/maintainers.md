@@ -97,7 +97,7 @@ If a job fails, fix the reported cause and rerun it, or release a new version fo
 
 macOS release apps are **Developer ID signed and Apple-notarized**, not Mac App Store submissions. The entitlement file grants Electron JIT support without the legacy unsigned-executable-memory permission. The Apple Developer account does not sign Windows applications: Windows downloads remain **unsigned** and may show SmartScreen warnings or managed-policy blocks. Windows publisher signing requires a separate trusted code-signing certificate or signing service.
 
-Updates are manual replacement installs, not automatic updates. Keep `org.swcc.desktop` and the `SWCC` storage directory unchanged, and create a full-app backup before upgrading. Packaged smoke tests do not certify the quarantined-download flow, installation/uninstallation, older supported macOS versions, cross-platform restore or installer upgrades.
+Settings displays the running version and can manually check the configured public GitHub release source for a newer stable version. Checking does not download or install an update. The current release workflow still needs updater manifests and payloads before published releases can serve that check; use the existing manual installers until that release work is complete. Keep `org.swcc.desktop` and the `SWCC` storage directory unchanged, and create a full-app backup before upgrading. Controlled updater tests and packaged smoke tests do not certify installed version-to-version upgrades.
 
 ## Storage and upgrades
 

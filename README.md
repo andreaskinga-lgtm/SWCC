@@ -20,7 +20,7 @@ SWCC records declaration dates but does not submit declarations or verify curren
 
 Check the [releases page](https://github.com/andreaskinga-lgtm/SWCC/releases) for published installers. Release targets are Windows 11 (x64) and macOS 14+ (Apple Silicon or Intel). You do not need Node.js or npm to use an installer.
 
-Records and evidence are stored locally. Use **Backup and restore → Create full backup** to save a copy outside the app's storage, preferably on another device. Backups are not encrypted; annual PDF and portfolio exports are not restorable full-app backups.
+Records and evidence are stored locally. Use **Settings → Backup & Restore → Create full backup** to save a copy outside the app's storage, preferably on another device. Backups are not encrypted; annual PDF and portfolio exports are not restorable full-app backups.
 
 ## Build and run from source
 

@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopOperations, Result } from '../shared/application.js';
+import type { DesktopOperations, Result, UpdateState } from '../shared/application.js';
 import type { WindowOperations, WindowState } from '../shared/window-chrome.js';
 
-async function invoke<T>(channel: string, input?: unknown): Promise<Result<T>> {
+async function invoke<T>(channel: string, input?: unknown, failureMessage = 'The desktop connection failed. Keep your edits in this window and retry saving. Do not quit until Saved appears.'): Promise<Result<T>> {
   try { return await ipcRenderer.invoke(channel, input) as Result<T>; }
   catch {
-    return { ok: false, error: { code: 'IPC', message: 'The desktop connection failed. Keep your edits in this window and retry saving. Do not quit until Saved appears.' } };
+    return { ok: false, error: { code: 'IPC', message: failureMessage } };
   }
 }
 const operations: DesktopOperations = {
@@ -24,6 +24,13 @@ const operations: DesktopOperations = {
   completeStep: input => invoke('swcc:complete-step', input),
   recordDeclaration: input => invoke('swcc:record-declaration', input),
   getState: () => invoke('swcc:get-state'),
+  getUpdateState: () => invoke('swcc:get-update-state', undefined, 'The desktop connection failed. Restart SWCC to check for updates.'),
+  checkForUpdates: () => invoke('swcc:check-for-updates', undefined, 'The desktop connection failed. Restart SWCC before retrying the update check.'),
+  onUpdateStateChanged: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, state: UpdateState) => handler(state);
+    ipcRenderer.on('swcc:update-state-changed', listener);
+    return () => ipcRenderer.removeListener('swcc:update-state-changed', listener);
+  },
   createYear: year => invoke('swcc:create-year', year),
   openYear: id => invoke('swcc:open-year', id),
   saveDraft: input => invoke('swcc:save-draft', input),

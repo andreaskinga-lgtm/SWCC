@@ -13,3 +13,9 @@ Use the default triage roles and `resolved` for completed tasks. Before triaging
 ### Domain docs
 
 Single-context: root `CONTEXT.md` and `docs/adr/`. Before exploring the codebase, read `docs/agents/domain.md`.
+
+## Validation
+
+- Per ticket, run focused tests for new behavior and directly affected regressions, plus typecheck and lint. Reserve the broad Playwright suite for integration checkpoints and final validation; expand targeted coverage when a failure warrants it.
+- Use `closeDesktop` from `tests/desktop/environment.ts` for desktop test teardown. It prevents injected save failures or active operations from blocking cleanup. Keep explicit in-test close calls real so production close guards remain covered.
+- Verify installer behavior with real installed upgrades on the supported targets; mocked updater tests and packaged smoke tests do not establish installed acceptance.

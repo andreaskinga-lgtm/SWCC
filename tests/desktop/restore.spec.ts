@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -20,7 +21,7 @@ test.beforeEach(async () => {
   desktop = await electron.launch({
     executablePath: process.env.SWCC_PACKAGED_EXECUTABLE,
     args: [...(process.env.SWCC_PACKAGED_EXECUTABLE ? [] : ['.']), `--user-data-dir=${root}`],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '' },
+    env: desktopEnvironment(),
   });
   page = await desktop.firstWindow();
   await page.context().setOffline(true);
@@ -30,11 +31,19 @@ test.beforeEach(async () => {
   await page.getByLabel('New package year').press('Enter');
 });
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
   rmSync(output, { recursive: true, force: true });
 });
 async function navigate(name: string) {
+  if (name === 'Backup and restore') {
+    const settings = page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true });
+    await settings.click();
+    await expect(settings).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Backup & Restore', exact: true }).click();
+    return;
+  }
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
 }
 async function chooseArchive(path: string | null) {
@@ -185,7 +194,7 @@ function storageFailure(failing: boolean | string) {
     await expectActionFeedback(page, 'disk full');
     await dismissActionFeedback(page);
     await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
-    await navigate('Backup and restore');
+    await navigate('Settings');
     await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('2');
     await expect(page.getByRole('button', { name: 'Preview full backup', exact: true })).toHaveCount(0);
     storageFailure('review-repair');
@@ -341,7 +350,7 @@ test('failed real draft flush blocks inspection navigation and keeps the pending
   await navigate('Self-assessment');
   storageFailure(true);
   await page.getByLabel('Strengths').fill('Keep this unsaved draft, do not inspect');
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expectActionFeedback(page, 'disk full');
   await dismissActionFeedback(page);
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');

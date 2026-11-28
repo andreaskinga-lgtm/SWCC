@@ -112,6 +112,9 @@ export function createPrototypeOperations() {
   const waitForSave = () => new Promise(resolve => setTimeout(resolve, 350));
   const operations: DesktopOperations = {
     getState: async () => ok(appState()),
+    getUpdateState: async () => ok({ currentVersion: '0.2.0', status: 'unavailable', message: 'Updates are unavailable in this prototype.' }),
+    checkForUpdates: unavailable,
+    onUpdateStateChanged: () => () => {},
     acknowledgeStorage: async () => ok(appState()),
     openYear: async id => { selectedId = id; const pkg = record(id); publish(); return ok(pkg); },
     createYear: async year => {

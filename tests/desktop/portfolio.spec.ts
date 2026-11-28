@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import yauzl from 'yauzl';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -17,7 +18,7 @@ test.beforeEach(async () => {
   mkdirSync(root, { recursive: true });
   desktop = await electron.launch({ executablePath: process.env.SWCC_PACKAGED_EXECUTABLE,
     args: [...(process.env.SWCC_PACKAGED_EXECUTABLE ? [] : ['.']), `--user-data-dir=${resolve(root, 'storage')}`],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '' } });
+    env: desktopEnvironment() });
   page = await desktop.firstWindow();
   await page.context().setOffline(true);
   expect(page.url()).toMatch(/^file:/);
@@ -31,7 +32,7 @@ test.afterEach(async () => {
     const release = (globalThis as typeof globalThis & { releasePortfolioDialog?: () => void }).releasePortfolioDialog;
     release?.();
   }).catch(() => {});
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 async function destination(path: string | null) {
@@ -159,7 +160,9 @@ test('C dashboard keyboard portfolio export consumes latest edits and writes rea
     expect(text.match(/STRENGTHS-END/g)).toHaveLength(1);
     expect(text.match(/REFLECTION-END/g)).toHaveLength(1);
   } finally { await pdf.destroy(); }
-  await page.getByRole('navigation').getByRole('button', { name: 'Backup and restore', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Backup & Restore', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Backup status' })).toContainText('No successful full backup recorded.');
 });
 
@@ -222,6 +225,7 @@ test('failed draft and real review flushes prevent stale portfolio export and re
   storageFailure('false');
   await page.getByRole('button', { name: 'Retry save', exact: true }).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
   storageFailure('review-fail');
   await desktop.evaluate(({ app, BrowserWindow }) => {
     app.focus({ steal: true });
