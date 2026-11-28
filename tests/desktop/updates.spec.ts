@@ -259,7 +259,7 @@ for (const kind of ['activity', 'goal'] as const) test(`an unfinished ${kind} bl
   expect(updaterCalls().filter(type => type === 'install')).toHaveLength(1);
 });
 
-test('explicit restart flushes pending draft and review input and re-arms a ready cache only with fresh consent', async () => {
+test('explicit restart flushes pending draft and review input and installs reopened readiness without repeat release requests', async () => {
   await openUpdates('available');
   await readyUpdate();
   const pkg = await createPackage();
@@ -279,7 +279,7 @@ test('explicit restart flushes pending draft and review input and re-arms a read
   await openUpdates('available', '0.3.0', true);
   expect(await page.evaluate(id => window.swcc.getReview(id), pkg.id))
     .toMatchObject({ ok: true, value: { zoom: 125 } });
-  expect(updaterCalls()).toEqual(['check', 'download', 'install', 'check', 'download', 'install']);
+  expect(updaterCalls()).toEqual(['check', 'download', 'install', 'install']);
 });
 
 for (const kind of ['draft', 'review'] as const) test(`failed ${kind} saves block restart and preserve input without a queued installation after retry`, async () => {
@@ -541,6 +541,53 @@ test('the real macOS updater stages and hands off natively only after explicit r
   await expect.poll(() => desktop.windows().length).toBe(0);
   expect(updaterCalls().filter(type => /native-check|install/.test(type)))
     .toEqual(['native-check', 'native-install']);
+});
+
+test('the real macOS upstream restores a verified ready update and installs offline without release traffic', async () => {
+  test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+  await openUpdates('upstream-install');
+  await readyUpdate();
+  await desktop.close();
+  expect(updaterCalls().filter(type => /native-check|install/.test(type))).toEqual([]);
+
+  await openUpdates('upstream-offline-install', '0.3.0', true);
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toBeVisible();
+  expect(updaterCalls().filter(type => /native-check|install/.test(type))).toEqual([]);
+  await desktop.close();
+  expect(updaterCalls().filter(type => /native-check|install/.test(type))).toEqual([]);
+  await openUpdates('upstream-offline-install', '0.3.0', true);
+  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  const calls = readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(calls.filter(call => call.type === 'request').map(call => call.path))
+    .toEqual(['/latest-mac.yml', `/SWCC-0.3.0-${process.platform}-${process.arch}.zip`]);
+  expect(calls.filter(call => /native-check|install/.test(call.type)).map(call => call.type))
+    .toEqual(['native-check', 'native-install']);
+  expect(calls.filter(call => call.type === 'native-payload'))
+    .toEqual([{ type: 'native-payload', payload: 'Controlled updater verified payload\n' }]);
+});
+
+for (const corruption of ['provider receipt', 'release metadata'] as const) test(`the real upstream rejects missing cached ${corruption} offline without reporting ready or fetching a release`, async () => {
+  test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+  await openUpdates('upstream-install');
+  await readyUpdate();
+  await desktop.close();
+  const readyPath = resolve(root, 'updates/ready.json');
+  const ready = JSON.parse(readFileSync(readyPath, 'utf8'));
+  if (corruption === 'provider receipt') rmSync(resolve(ready.artifacts[0].path, '../update-info.json'));
+  else {
+    delete ready.updateInfo;
+    writeFileSync(readyPath, JSON.stringify(ready));
+  }
+  await openUpdates('upstream-offline-install', '0.3.0', true);
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Update cache failed');
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check for updates', exact: true })).toBeEnabled();
+  await desktop.close();
+  const calls = readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(calls.filter(call => call.type === 'request').map(call => call.path))
+    .toEqual(['/latest-mac.yml', `/SWCC-0.3.0-${process.platform}-${process.arch}.zip`]);
+  expect(calls.filter(call => /native-check|install/.test(call.type))).toEqual([]);
 });
 
 test('the real macOS updater rejects an upstream checksum mismatch rather than reporting ready', async () => {

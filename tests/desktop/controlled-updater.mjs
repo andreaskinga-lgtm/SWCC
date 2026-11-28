@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import electronUpdater from 'electron-updater';
 import { createServer } from 'node:http';
@@ -23,7 +24,14 @@ class ControlledUpdater extends EventEmitter {
   allowDowngrade = true;
   downloads = 0;
 
+  setFeedURL(options) {
+    this.offlineProvider = options.provider === 'custom'
+      ? new options.updateProvider(options, this, { executor: null, platform: process.platform, isUseMultipleRangeRequest: false })
+      : null;
+  }
+
   async checkForUpdates() {
+    if (this.offlineProvider) return { isUpdateAvailable: true, updateInfo: await this.offlineProvider.getLatestVersion() };
     record({
       type: 'check',
       autoDownload: this.autoDownload,
@@ -47,6 +55,9 @@ class ControlledUpdater extends EventEmitter {
   }
 
   async downloadUpdate(cancellationToken) {
+    if (this.offlineProvider) {
+      return this.offlineProvider.resolveFiles(await this.offlineProvider.getLatestVersion()).map(file => fileURLToPath(file.url));
+    }
     this.downloads++;
     record({ type: 'download', autoInstallOnAppQuit: this.autoInstallOnAppQuit });
     cancellationToken?.onCancel(() => record({ type: 'cancel' }));
@@ -88,6 +99,10 @@ async function realMacUpdater() {
   const server = createServer((request, response) => {
     const path = new URL(request.url, 'http://127.0.0.1').pathname;
     record({ type: 'request', path });
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-offline-install') {
+      response.writeHead(503).end('Release transport is offline.');
+      return;
+    }
     if (path === '/latest-mac.yml') {
       response.end(JSON.stringify({
         version: '0.3.0', releaseDate: '2026-11-28T00:00:00Z',
@@ -104,22 +119,34 @@ async function realMacUpdater() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   electron.app.on('quit', () => server.close());
   const nativeUpdater = electron.autoUpdater;
+  let nativeFeed;
   const setFeedURL = nativeUpdater.setFeedURL.bind(nativeUpdater);
   nativeUpdater.setFeedURL = options => {
     record({ type: 'native-feed' });
+    nativeFeed = options;
     setFeedURL(options);
   };
   nativeUpdater.checkForUpdates = () => {
     record({ type: 'native-check' });
-    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-install') {
-      setTimeout(() => nativeUpdater.emit('update-downloaded'), 100);
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO?.endsWith('-install')) {
+      void (async () => {
+        const response = await fetch(nativeFeed.url, { headers: nativeFeed.headers });
+        if (!response.ok) throw new Error('The native cache feed is unavailable.');
+        const feed = await response.json();
+        const artifact = await fetch(feed.url);
+        if (!artifact.ok) throw new Error('The native cached artifact is unavailable.');
+        const downloaded = Buffer.from(await artifact.arrayBuffer());
+        if (!downloaded.equals(payload)) throw new Error('The native cached artifact does not match.');
+        record({ type: 'native-payload', payload: downloaded.toString('utf8') });
+        nativeUpdater.emit('update-downloaded');
+      })().catch(failure => nativeUpdater.emit('error', failure));
       return;
     }
     throw new Error('An ordinary download must not stage a native install.');
   };
   nativeUpdater.quitAndInstall = () => {
     record({ type: 'native-install' });
-    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-install') {
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO?.endsWith('-install')) {
       electron.app.quit();
       return;
     }
@@ -135,7 +162,10 @@ async function realMacUpdater() {
   // Constructor injection isolates upstream files; use its real Electron transport.
   updater.httpExecutor = new electronTransport.ElectronHttpExecutor();
   updater.disableDifferentialDownload = true;
-  updater.setFeedURL({ provider: 'generic', url: `http://127.0.0.1:${server.address().port}` });
+  const setSource = updater.setFeedURL.bind(updater);
+  const controlledSource = { provider: 'generic', url: `http://127.0.0.1:${server.address().port}` };
+  updater.setFeedURL = options => setSource(options.provider === 'github' ? controlledSource : options);
+  updater.setFeedURL(controlledSource);
   return updater;
 }
 
