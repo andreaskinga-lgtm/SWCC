@@ -321,7 +321,7 @@ test('a missing Completed date stays pending without a write error and protects 
   await navigate('Year overview');
   await expect(page.getByRole('heading', { name: 'Development plan', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export Forms PDF' })).toHaveCount(0);
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expect(page.getByRole('heading', { name: 'Development plan', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create full backup' })).toHaveCount(0);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());

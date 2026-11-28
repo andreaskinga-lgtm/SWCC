@@ -46,7 +46,7 @@ small { line-height: 1.6; }
 .map-rail button { display: flex; flex-direction: column; align-items: center; gap: 7px; width: 100%; padding: 10px 2px; border: 0; background: transparent; font-size: 10px; line-height: 1.3; }
 .map-rail nav > button[aria-current] { background: transparent; }
 .map-rail nav > button[data-screen="years"][aria-current],
-.map-rail nav > button[data-screen="backup"][aria-current] { background: #ffffff24; }
+.map-rail nav > button[data-screen="settings"][aria-current] { background: #ffffff24; }
 .map-rail button:nth-last-child(2) { margin-top: auto; }
 .map-workspace { min-width: 0; }
 .map-top { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; padding: 24px 42px; background: white; border-bottom: 1px solid #d7deca; }

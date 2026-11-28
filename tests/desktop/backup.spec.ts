@@ -36,6 +36,14 @@ test.afterEach(async () => {
   rmSync(output, { recursive: true, force: true });
 });
 async function navigate(name: string) {
+  if (name === 'Backup and restore') {
+    const settings = page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true });
+    await settings.click();
+    await expect(settings).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Backup & Restore', exact: true }).click();
+    return;
+  }
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
 }
 async function saveDialog(cancelled = false) {
@@ -138,7 +146,7 @@ test('a failed draft flush keeps text visible and blocks backup; cancelling the 
   await navigate('Self-assessment');
   storageFailure('true');
   await page.getByLabel('Strengths').fill('Keep these unsaved strengths');
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expectActionFeedback(page, 'disk full');
   await dismissActionFeedback(page);
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
@@ -208,7 +216,7 @@ test('failed real reader writes block backup navigation until retained review pr
   await expectActionFeedback(page, 'disk full');
   await dismissActionFeedback(page);
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('2');
   await expect(page.getByRole('button', { name: 'Create full backup' })).toHaveCount(0);
   storageFailure('review-repair');

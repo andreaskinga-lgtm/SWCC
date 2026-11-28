@@ -187,7 +187,7 @@ test('the first four navigation destinations share a responsive marker while bot
     await expect.poll(() => aligned(name)).toBe(true);
   }
 
-  for (const name of ['All years', 'Backup and restore']) {
+  for (const name of ['All years', 'Settings']) {
     const button = nav.getByRole('button', { name, exact: true });
     await button.click();
     await expect(button).toHaveAttribute('aria-current', 'page');

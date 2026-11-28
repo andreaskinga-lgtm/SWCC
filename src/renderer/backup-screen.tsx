@@ -1,4 +1,4 @@
-import { Download, FolderOpen, HardDrive } from 'lucide-react';
+import { Download } from 'lucide-react';
 import type { AppState } from '../shared/application.js';
 import type { BackupProgress } from '../shared/backup.js';
 import type { DatasetSummary, RestorePreview, RestoreProgress } from '../shared/restore.js';
@@ -35,11 +35,9 @@ export function BackupScreen({ state, busy, running, progress, backup, cancel, i
 }) {
   const unbacked = state.lastBackupRevision === null || state.dataRevision > state.lastBackupRevision;
   return <>
-    <div className="page-heading"><h1>Backup and restore</h1></div>
     <div className="backup-layout" aria-busy={running || inspecting}>
       <section className="backup-main surface">
-        <div className="backup-illustration" aria-hidden="true"><HardDrive size={46} /><span /><FolderOpen size={38} /></div>
-        <h2>Full backup</h2>
+        <h3>Full backup</h3>
         <p>Save all years and evidence outside SWCC’s storage, such as on an external drive. Backups are not encrypted.</p>
         <p className="backup-summary">{state.years.length} year {state.years.length === 1 ? 'package' : 'packages'} · All records and managed evidence</p>
         <button type="button" disabled={busy} onClick={backup}><Download size={18} aria-hidden="true" />Create full backup</button>
@@ -57,7 +55,7 @@ export function BackupScreen({ state, busy, running, progress, backup, cancel, i
       </section>
       <aside>
         <section className="backup-state">
-          <h2>Backup status</h2>
+          <h3>Backup status</h3>
           <div role="status" aria-label="Backup status">
             <p>{state.lastBackupAt ? <>Last successful full backup: <time dateTime={state.lastBackupAt}>{new Date(state.lastBackupAt).toLocaleString()}</time></>
               : 'No successful full backup recorded.'}</p>
@@ -66,7 +64,7 @@ export function BackupScreen({ state, busy, running, progress, backup, cancel, i
           <p>Annual exports cannot be restored. Create a new full backup after editing.</p>
         </section>
         <section className="restore-entry">
-          <h2>Restore all years</h2>
+          <h3>Restore all years</h3>
           <p>Restoring a full backup replaces all years and evidence. It does not merge them.</p>
           <button className="secondary" type="button" disabled={busy} onClick={inspect}>Preview full backup</button>
           <p>Previewing does not change your records.</p>

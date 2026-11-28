@@ -83,11 +83,13 @@ test('plain page headings replace slogans while useful prompts and warnings rema
   await page.getByLabel('New package year').fill('2024');
   await page.getByLabel('New package year').press('Enter');
 
-  for (const name of ['Year overview', 'Self-assessment', 'Development plan', 'Backup and restore']) {
+  for (const name of ['Year overview', 'Self-assessment', 'Development plan', 'Settings']) {
     await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
     await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible();
     await expect(page.locator('.page-heading p')).toHaveCount(0);
   }
+  await page.getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Backup & Restore', exact: true }).click();
   await expect(page.getByRole('main')).toContainText('Backups are not encrypted');
   await expect(page.getByRole('main')).toContainText('It does not merge them');
 
@@ -267,9 +269,9 @@ for (const viewport of [
       expect(main!.x).toBeGreaterThanOrEqual(initialRail!.x + initialRail!.width);
       if (viewport.height >= 400) {
         const allYears = await page.getByRole('navigation').getByRole('button', { name: 'All years', exact: true }).boundingBox();
-        const backup = await page.getByRole('navigation').getByRole('button', { name: 'Backup and restore', exact: true }).boundingBox();
-        expect(backup!.y + backup!.height).toBeGreaterThan(viewport.height - 40);
-        expect(backup!.y - (allYears!.y + allYears!.height)).toBeLessThanOrEqual(20);
+        const settings = await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).boundingBox();
+        expect(settings!.y + settings!.height).toBeGreaterThan(viewport.height - 40);
+        expect(settings!.y - (allYears!.y + allYears!.height)).toBeLessThanOrEqual(20);
       }
     }
     await page.mouse.move(viewport.width - 100, viewport.height - 30);
@@ -290,13 +292,13 @@ for (const viewport of [
       { name: 'Self-assessment', heading: 'Self-assessment' },
       { name: 'Development plan', heading: 'Development plan' },
       { name: 'All years', heading: 'Your year packages' },
-      { name: 'Backup and restore', heading: 'Backup and restore' },
+      { name: 'Settings', heading: 'Settings' },
     ];
     const documentScroll = await page.evaluate(() => window.scrollY);
     if (viewport.height < 400) {
       await page.mouse.move(scrolledRail!.x + scrolledRail!.width / 2, scrolledRail!.y + scrolledRail!.height / 2);
       await page.mouse.wheel(0, 1200);
-      await expect(page.getByRole('navigation').getByRole('button', { name: 'Backup and restore', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true })).toBeInViewport({ ratio: 1 });
       expect(await rail.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
       expect(await page.evaluate(() => window.scrollY)).toBe(documentScroll);
     }

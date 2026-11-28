@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, ReactNode } from 'react';
-import { BookOpen, Check, ClipboardList, Home, Layers, HardDrive, Sprout, Network } from 'lucide-react';
+import { BookOpen, Check, ClipboardList, Home, Layers, Settings as SettingsIcon, Sprout, Network } from 'lucide-react';
 import type { AppState, DesktopOperations, EvidenceAttachment, Result, YearPackage } from '../shared/application.js';
 import { localDate } from '../shared/application.js';
 import { hasSubstantiveAssessmentContent } from '../shared/assessment.js';
@@ -14,6 +14,8 @@ import { AnnualWorkflowPanel, DeclarationDialog, FormsExportDialog } from './ann
 import { ReviewSession } from './review-session.js';
 import { Review } from './Review.js';
 import { BackupScreen } from './backup-screen.js';
+import { SettingsScreen } from './settings-screen.js';
+import type { SettingsSection } from './settings-screen.js';
 import type { BackupProgress } from '../shared/backup.js';
 import type { PortfolioProgress } from '../shared/portfolio.js';
 import { PortfolioExportDialog } from './portfolio-dialog.js';
@@ -23,7 +25,7 @@ import { useProgressMonitor } from './operation-progress.js';
 import { useActionFeedback } from './action-feedback.js';
 import { useMotionCoordinator } from './motion.js';
 
-type Screen = 'years' | 'overview' | 'assessment' | 'plan' | 'review' | 'backup';
+type Screen = 'years' | 'overview' | 'assessment' | 'plan' | 'review' | 'settings';
 type RailMarker = { left: number; top: number; width: number; height: number; moving: boolean };
 const movingDestinations = new Set<Screen>(['overview', 'review', 'assessment', 'plan']);
 export interface PrototypeOverviewProps {
@@ -46,7 +48,7 @@ const destinations = [
   { screen: 'assessment', name: 'Self-assessment', icon: ClipboardList },
   { screen: 'plan', name: 'Development plan', icon: Network },
   { screen: 'years', name: 'All years', icon: Layers },
-  { screen: 'backup', name: 'Backup and restore', icon: HardDrive },
+  { screen: 'settings', name: 'Settings', icon: SettingsIcon },
 ] as const;
 
 export function App({ operations, prototypeOverview: Overview = OverviewContent }: {
@@ -80,6 +82,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
   }, [review.failureEvent, showFeedback]);
   const [state, setState] = useState<AppState | null>(null);
   const [screen, setScreen] = useState<Screen>('years');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('updates');
   const screenRef = useRef(screen);
   const navigationRef = useRef<HTMLElement | null>(null);
   const markerScreenRef = useRef<Screen | null>(null);
@@ -417,8 +420,8 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
   function navigate(next: Screen) {
     const intent = motion.beginIntent();
     void run(async () => {
-      if (!pkg && !['years', 'backup'].includes(next)) { switchScreen('years', intent); return; }
-      if (next === 'years' || next === 'backup') setState(unwrap(await operations.getState()));
+      if (!pkg && !['years', 'settings'].includes(next)) { switchScreen('years', intent); return; }
+      if (next === 'years' || next === 'settings') setState(unwrap(await operations.getState()));
       switchScreen(next, intent);
     });
   }
@@ -773,15 +776,17 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
         complete={() => complete('plan')} busy={busy} motionDisabled={motion.disabled} />}
       {screen === 'review' && pkg && workflow && <Review packageId={pkg.id} year={pkg.year} operations={operations} session={reviewSession}
         feedback={workflow.steps.review} complete={() => complete('review')} busy={busy} />}
-      {screen === 'backup' && state && <BackupScreen state={state} busy={busy} running={backupRunning} progress={backupProgress}
-        backupMonitor={backupMonitor} restoreMonitor={restoreMonitor}
-        backup={backup} cancel={() => void operations.cancelFullBackup().then(result => {
-          if (!result.ok) {
-            setError(result.error.message);
-            showFeedback({ title: 'Could not cancel full backup', message: result.error.message, kind: 'error' });
-          }
-        })}
-        inspect={inspectBackup} inspecting={restoreRunning} replacing={restoreReplacing} restoreProgress={restoreProgress} cancelInspection={() => void cancelInspection()} />}
+      {screen === 'settings' && state && <SettingsScreen section={settingsSection} selectSection={setSettingsSection} disabled={busy}>
+        <BackupScreen state={state} busy={busy} running={backupRunning} progress={backupProgress}
+          backupMonitor={backupMonitor} restoreMonitor={restoreMonitor}
+          backup={backup} cancel={() => void operations.cancelFullBackup().then(result => {
+            if (!result.ok) {
+              setError(result.error.message);
+              showFeedback({ title: 'Could not cancel full backup', message: result.error.message, kind: 'error' });
+            }
+          })}
+          inspect={inspectBackup} inspecting={restoreRunning} replacing={restoreReplacing} restoreProgress={restoreProgress} cancelInspection={() => void cancelInspection()} />
+      </SettingsScreen>}
       </div>
       {restorePreview && <RestorePreviewDialog preview={restorePreview} busy={busy} replacing={restoreReplacing} progress={restoreProgress}
         monitor={restoreMonitor}
