@@ -121,6 +121,10 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
     }
   }, [motion.disabled, saveStatus]);
   const [busy, setBusy] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  useEffect(() => operations.onUpdateStateChanged(next => {
+    if (next.failure === 'install') setRestarting(false);
+  }), [operations]);
   const [backupRunning, setBackupRunning] = useState(false);
   const [backupProgress, setBackupProgress] = useState<BackupProgress>({
     phase: 'idle', filesCompleted: 0, filesTotal: 0, bytesCompleted: 0, bytesTotal: 0,
@@ -240,13 +244,27 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       setError(message);
       showFeedback({ title: 'Local records are unavailable', message, kind: 'error' });
     });
-    return operations.onCloseRequested(() => {
-      void flushEdits().then(() => operations.completeClose()).then(result => {
+    return operations.onCloseRequested(reason => {
+      const updating = reason === 'update';
+      let handedOff = false;
+      void (async () => {
+        if (updating && document.querySelector('dialog[open]'))
+          return operations.completeClose({ reason: 'update', error: 'Finish or deliberately dismiss the open dialog before choosing Restart to update again. Your input has been kept.' });
+        if (updating) setRestarting(true);
+        try { await flushEdits(); }
+        catch (failure) {
+          if (!updating) throw failure;
+          return operations.completeClose({ reason: 'update', error: `Restart to update was blocked because your work could not be saved. Your edits have been kept. Retry saving, then request restart again. ${failure instanceof Error ? failure.message : String(failure)}` });
+        }
+        return operations.completeClose(updating ? { reason: 'update' } : undefined);
+      })().then(result => {
+        handedOff = updating && result.ok;
         if (!result.ok) {
           setError(result.error.message);
-          showFeedback({ title: 'SWCC could not close safely', message: result.error.message, kind: 'error' });
+          showFeedback({ title: updating ? 'Restart to update was blocked' : 'SWCC could not close safely', message: result.error.message, kind: 'error' });
         }
-      }).catch(() => { /* The session displays the retained edit and retry action. */ });
+      }).catch(() => { /* The session displays the retained edit and retry action. */ })
+        .finally(() => { if (!handedOff) setRestarting(false); });
     });
   }, [operations, session, reviewSession, flushEdits, showFeedback]);
   useEffect(() => {
@@ -659,7 +677,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       showFeedback({ title: 'Portfolio export failed', message, kind: 'error' });
     } finally { setPortfolioRunning(false); setBusy(false); }
   }
-  return <div className="map-layout">
+  return <div className="map-layout" inert={restarting}>
     <aside className="map-rail" aria-label="Portfolio navigation">
       <div className="map-mark">
         <Sprout key={sproutSequence} className={sproutAnimating ? 'sprout-response' : undefined} size={29} aria-hidden="true"

@@ -228,6 +228,8 @@ export function createPrototypeOperations() {
     onReaderActiveChanged: () => () => {},
     onCloseRequested: () => () => {},
     completeClose: unavailable,
+    restartToUpdate: unavailable,
+    openUpdateInstaller: unavailable,
     getBackupProgress: async () => ok({ phase: 'idle', filesCompleted: 0, filesTotal: 0, bytesCompleted: 0, bytesTotal: 0 }),
     getPortfolioProgress: async () => ok({ phase: 'idle', filesCompleted: 0, filesTotal: 0, bytesCompleted: 0, bytesTotal: 0 }),
     getRestoreProgress: async () => ok({ phase: 'idle', filesCompleted: 0, filesTotal: 0, bytesCompleted: 0, bytesTotal: 0 }),

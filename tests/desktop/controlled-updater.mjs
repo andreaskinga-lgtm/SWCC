@@ -41,7 +41,7 @@ class ControlledUpdater extends EventEmitter {
       version, files: [{ url: artifactName, sha512, size: payload.length }],
       releaseDate: new Date().toISOString(),
     };
-    const isUpdateAvailable = ['available', 'invalid', 'cancelled-late', 'interrupted'].includes(process.env.SWCC_TEST_UPDATER_SCENARIO);
+    const isUpdateAvailable = ['available', 'invalid', 'cancelled-late', 'interrupted', 'install-permission'].includes(process.env.SWCC_TEST_UPDATER_SCENARIO);
     this.emit(isUpdateAvailable ? 'update-available' : 'update-not-available', updateInfo);
     return { isUpdateAvailable, updateInfo };
   }
@@ -73,6 +73,11 @@ class ControlledUpdater extends EventEmitter {
 
   quitAndInstall() {
     record({ type: 'install' });
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'install-permission') {
+      setTimeout(() => this.emit('error', new Error('Cannot update this read-only installation: EACCES.')), 100);
+      return;
+    }
+    electron.app.quit();
   }
 }
 
@@ -106,10 +111,18 @@ async function realMacUpdater() {
   };
   nativeUpdater.checkForUpdates = () => {
     record({ type: 'native-check' });
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-install') {
+      setTimeout(() => nativeUpdater.emit('update-downloaded'), 100);
+      return;
+    }
     throw new Error('An ordinary download must not stage a native install.');
   };
   nativeUpdater.quitAndInstall = () => {
     record({ type: 'native-install' });
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-install') {
+      electron.app.quit();
+      return;
+    }
     throw new Error('No installation was requested.');
   };
   const updater = new electronUpdater.MacUpdater(undefined, {

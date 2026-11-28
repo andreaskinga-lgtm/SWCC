@@ -131,10 +131,11 @@ export interface OperationError {
 export type Result<T> = { ok: true; value: T } | { ok: false; error: OperationError };
 export interface UpdateState {
   currentVersion: string;
-  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'no-update' | 'error' | 'unavailable';
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'no-update' | 'error' | 'unavailable';
   candidateVersion?: string;
   progress?: { percent: number; transferred: number; total: number; bytesPerSecond: number };
-  failure?: 'check' | 'download' | 'cache';
+  failure?: 'check' | 'download' | 'cache' | 'install';
+  installerUrl?: string;
   message?: string;
 }
 export interface SaveDraft {
@@ -230,11 +231,13 @@ export interface DesktopOperations extends ApplicationOperations {
   checkForUpdates(): Promise<Result<UpdateState>>;
   downloadUpdate(): Promise<Result<UpdateState>>;
   cancelUpdateDownload(): Promise<Result<UpdateState>>;
+  restartToUpdate(): Promise<Result<void>>;
+  openUpdateInstaller(): Promise<Result<void>>;
   onUpdateStateChanged(handler: (state: UpdateState) => void): () => void;
   getReaderActive(): Promise<Result<boolean>>;
   onReaderActiveChanged(handler: (active: boolean) => void): () => void;
-  onCloseRequested(handler: () => void): () => void;
-  completeClose(): Promise<Result<void>>;
+  onCloseRequested(handler: (reason: 'quit' | 'update') => void): () => void;
+  completeClose(input?: { reason: 'update'; error?: string }): Promise<Result<void>>;
 }
 
 export function localDate(now = new Date()): string {

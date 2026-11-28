@@ -695,7 +695,14 @@ export function openApplication(
       return original(input);
     } });
   }
-  return { operations, close: () => {
+  return { operations, drainMutations: async (): Promise<Result<void>> => {
+    while (mutations.size) {
+      const results = await Promise.all([...mutations]) as Result<unknown>[];
+      const failure = results.find(result => !result.ok);
+      if (failure && !failure.ok) return failure;
+    }
+    return { ok: true, value: undefined };
+  }, close: () => {
     if (backupController || portfolioController) throw new Error('Wait for the archive operation to finish before closing local records.');
     if (restoreController || restoreDirectory || replacing) throw new Error('Finish the restore or cancel its preview before closing local records.');
     if (database.open) database.close();

@@ -2,14 +2,15 @@ import electronUpdater from 'electron-updater';
 import type { AppUpdater, CancellationToken as DownloadCancellationToken, UpdateInfo } from 'electron-updater';
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
+import { access, lstat, readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { OperationError, Result, UpdateState } from '../shared/application.js';
 
 const { CancellationToken } = electronUpdater;
 
 export type UpdateProvider = Pick<AppUpdater,
-  'autoDownload' | 'autoInstallOnAppQuit' | 'allowPrerelease' | 'allowDowngrade' | 'checkForUpdates' | 'downloadUpdate' | 'on'>;
+  'autoDownload' | 'autoInstallOnAppQuit' | 'allowPrerelease' | 'allowDowngrade' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'on'>;
 
 export interface UpdateCoordinator {
   initialize(): Promise<void>;
@@ -17,6 +18,7 @@ export interface UpdateCoordinator {
   checkForUpdates(): Promise<Result<UpdateState>>;
   downloadUpdate(): Promise<Result<UpdateState>>;
   cancelUpdateDownload(): Promise<Result<UpdateState>>;
+  installReadyUpdate(beforeHandoff: () => void): Promise<Result<void>>;
   subscribe(listener: (state: UpdateState) => void): () => void;
 }
 
@@ -85,6 +87,7 @@ export function createUpdateCoordinator(
   currentVersion: string,
   available: boolean,
   stateDirectory: string,
+  installationPath?: string,
 ): UpdateCoordinator {
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = false;
@@ -99,6 +102,7 @@ export function createUpdateCoordinator(
   let downloadPromise: Promise<Result<UpdateState>> | null = null;
   let cancellationToken: DownloadCancellationToken | null = null;
   let candidate: UpdateInfo | null = null;
+  let installing = false;
   const listeners = new Set<(state: UpdateState) => void>();
   const readyPath = join(stateDirectory, 'ready.json');
 
@@ -114,8 +118,20 @@ export function createUpdateCoordinator(
       transferred: progress.transferred, total: progress.total, bytesPerSecond: progress.bytesPerSecond,
     } });
   });
-  // The operation promises are authoritative; events can arrive after cancellation.
-  updater.on('error', () => {});
+  function installFailure(failure: unknown): Result<void> {
+    installing = false;
+    const version = state.candidateVersion!;
+    const platform = process.platform === 'darwin' ? 'mac' : 'win';
+    const extension = process.platform === 'darwin' ? 'dmg' : 'exe';
+    const message = `Restart to update failed. ${failure instanceof Error ? failure.message : String(failure)} If this copy is on a read-only volume, in a restricted location, or lacks permissions, close SWCC and use the matching manual installer in a writable application location. Do not bypass permissions; ask your administrator for managed installations. Request restart again only when ready.`;
+    publish({ currentVersion, status: 'ready', candidateVersion: version, failure: 'install', message,
+      installerUrl: `https://github.com/andreaskinga-lgtm/SWCC/releases/download/v${version}/SWCC-${version}-${platform}-${process.arch}.${extension}` });
+    return { ok: false, error: { code: 'UPDATE', message } };
+  }
+  updater.on('error', failure => {
+    // Download/check promises are authoritative, including after cancellation.
+    if (installing) installFailure(failure);
+  });
 
   return {
     async initialize() {
@@ -141,6 +157,7 @@ export function createUpdateCoordinator(
       return () => listeners.delete(listener);
     },
     checkForUpdates() {
+      if (installing) return Promise.resolve({ ok: false, error: { code: 'UPDATE', message: 'An explicit update installation is in progress.' } });
       if (!available) {
         const error: OperationError = { code: 'UPDATE', message: unavailableMessage };
         return Promise.resolve({ ok: false, error });
@@ -174,6 +191,7 @@ export function createUpdateCoordinator(
       return checkPromise;
     },
     downloadUpdate() {
+      if (installing) return Promise.resolve({ ok: false, error: { code: 'UPDATE', message: 'An explicit update installation is in progress.' } });
       if (downloadPromise) return downloadPromise;
       if (!available || !candidate || checkPromise) {
         return Promise.resolve({ ok: false, error: { code: 'UPDATE', message: 'Check for an available update before downloading.' } });
@@ -222,6 +240,52 @@ export function createUpdateCoordinator(
       cancellationToken?.cancel();
       if (activeDownload) await activeDownload;
       return { ok: true, value: { ...state } };
+    },
+    async installReadyUpdate(beforeHandoff) {
+      if (!available || state.status !== 'ready')
+        return { ok: false, error: { code: 'UPDATE', message: 'Download and verify an update before restarting to update.' } };
+      let ready: ReadyUpdate;
+      try {
+        ready = readReadyUpdate(JSON.parse(await readFile(readyPath, 'utf8')) as unknown, currentVersion);
+        for (const artifact of ready.artifacts) await verifyArtifact(artifact);
+      } catch (failure) {
+        candidate = null;
+        const message = `The cached update is unavailable. Check for updates and download again. ${failure instanceof Error ? failure.message : String(failure)}`;
+        publish({ currentVersion, status: 'error', failure: 'cache', message });
+        return { ok: false, error: { code: 'UPDATE', message } };
+      }
+      try {
+        if (installationPath) {
+          try {
+            await access(installationPath, constants.W_OK);
+            await access(dirname(installationPath), constants.W_OK);
+          } catch {
+            throw new Error('This installed copy or its containing application folder is read-only or not writable by your account.');
+          }
+        }
+        // On an ordinary launch, only the readiness record is loaded. Re-arm the
+        // provider through its public cache-aware API only after explicit consent.
+        if (!candidate) {
+          const result = await updater.checkForUpdates();
+          if (!result?.isUpdateAvailable || result.updateInfo.version !== ready.version)
+            throw new Error('The matching release is unavailable. Try again or install that release manually.');
+          const artifacts = await verifyDownload(await updater.downloadUpdate(), result.updateInfo);
+          if (artifacts[0].sha512 !== ready.artifacts[0].sha512)
+            throw new Error('The matching release artifact changed. Check for updates and download again.');
+          candidate = result.updateInfo;
+        }
+        const files = candidate?.files as (UpdateInfo['files'][number] & { isAdminRightsRequired?: boolean })[] | undefined;
+        if (files?.some(file => file.isAdminRightsRequired))
+          throw new Error('This release requires administrator-managed installation. Use its manual installer with your administrator.');
+        installing = true;
+        publish({ currentVersion, status: 'installing', candidateVersion: ready.version, message: 'Restarting to update…' });
+        beforeHandoff();
+        updater.quitAndInstall(false, true);
+        if (!installing) return { ok: false, error: { code: 'UPDATE', message: state.message! } };
+        return { ok: true, value: undefined };
+      } catch (failure) {
+        return installFailure(failure);
+      }
     },
   };
 }

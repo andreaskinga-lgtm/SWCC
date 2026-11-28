@@ -28,6 +28,8 @@ const operations: DesktopOperations = {
   checkForUpdates: () => invoke('swcc:check-for-updates', undefined, 'The desktop connection failed. Restart SWCC before retrying the update check.'),
   downloadUpdate: () => invoke('swcc:download-update', undefined, 'The desktop connection failed. Restart SWCC before retrying the update download.'),
   cancelUpdateDownload: () => invoke('swcc:cancel-update-download', undefined, 'The desktop connection failed. Restart SWCC before retrying cancellation.'),
+  restartToUpdate: () => invoke('swcc:restart-to-update'),
+  openUpdateInstaller: () => invoke('swcc:open-update-installer'),
   onUpdateStateChanged: handler => {
     const listener = (_event: Electron.IpcRendererEvent, state: UpdateState) => handler(state);
     ipcRenderer.on('swcc:update-state-changed', listener);
@@ -65,9 +67,9 @@ const operations: DesktopOperations = {
     ipcRenderer.on('swcc:reader-active-changed', listener);
     return () => ipcRenderer.removeListener('swcc:reader-active-changed', listener);
   },
-  completeClose: () => invoke('swcc:complete-close'),
+  completeClose: input => invoke('swcc:complete-close', input),
   onCloseRequested: handler => {
-    const listener = () => handler();
+    const listener = (_event: Electron.IpcRendererEvent, reason: 'quit' | 'update') => handler(reason);
     ipcRenderer.on('swcc:close-requested', listener);
     return () => ipcRenderer.removeListener('swcc:close-requested', listener);
   },
