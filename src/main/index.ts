@@ -10,7 +10,7 @@ import type { ApplicationOperations, Result } from '../shared/application.js';
 import { storageLayout } from './data/storage.js';
 import { installWindowChrome } from './window-chrome.js';
 import { createUpdateCoordinator } from './updates.js';
-import type { UpdateCoordinator, UpdateProvider } from './updates.js';
+import type { UpdateClock, UpdateCoordinator, UpdateProvider } from './updates.js';
 
 const { autoUpdater } = electronUpdater;
 autoUpdater.autoDownload = false;
@@ -38,17 +38,18 @@ let approvedClose = false;
 let closeRequested = false;
 let exportingForms: Promise<Result<unknown>> | null = null;
 
-async function loadUpdateProvider(): Promise<{ updater: UpdateProvider; available: boolean }> {
+async function loadUpdateProvider(): Promise<{ updater: UpdateProvider; available: boolean; clock?: UpdateClock }> {
   if (app.isPackaged) return { updater: autoUpdater, available: true };
   const testModulePath = process.env.SWCC_TEST_UPDATER_MODULE;
   if (!testModulePath) return { updater: autoUpdater, available: false };
   const testModule = await import(pathToFileURL(testModulePath).href) as {
     autoUpdater?: UpdateProvider;
     default?: { autoUpdater?: UpdateProvider };
+    clock?: UpdateClock;
   };
   const updater = testModule.autoUpdater ?? testModule.default?.autoUpdater;
   if (!updater) throw new Error('The controlled updater module does not export an updater.');
-  return { updater, available: true };
+  return { updater, available: true, clock: testModule.clock };
 }
 
 function requestClose() {
@@ -78,8 +79,9 @@ if (startupFailure) {
   });
   app.whenReady().then(async () => {
     try {
-      const { updater, available } = await loadUpdateProvider();
-      updateCoordinator = createUpdateCoordinator(updater, app.getVersion(), available, join(storageRoot, 'updates'));
+      const { updater, available, clock } = await loadUpdateProvider();
+      updateCoordinator = createUpdateCoordinator(updater, app.getVersion(), available, join(storageRoot, 'updates'), clock);
+      app.once('will-quit', () => updateCoordinator?.stopAutomaticUpdates());
       await updateCoordinator.initialize();
       const directory = fileURLToPath(new URL('.', import.meta.url));
       application = openApplication(storageRoot, {}, {
@@ -239,6 +241,12 @@ if (startupFailure) {
         if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Update checking is not ready.' } };
         return { ok: true, value: updateCoordinator.getState() };
       });
+      ipcMain.handle('swcc:set-automatic-updates', (event, enabled: unknown) => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Update preferences are not ready.' } };
+        if (typeof enabled !== 'boolean') return { ok: false, error: { code: 'VALIDATION', message: 'Automatic updates must be enabled or disabled.' } };
+        return updateCoordinator.setAutomaticUpdates(enabled);
+      });
       ipcMain.handle('swcc:check-for-updates', event => {
         if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
         if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Update checking is not ready.' } };
@@ -291,6 +299,7 @@ if (startupFailure) {
       });
       if (devURL) await window.loadURL(trustedURL);
       else await window.loadFile(rendererPath);
+      updateCoordinator.startAutomaticUpdates();
     } catch (error) {
       dialog.showErrorBox('SWCC cannot open local records', `${error instanceof Error ? error.message : String(error)}\nStorage: ${storageRoot}\nNo empty replacement dataset was created. Preserve this folder and seek help before attempting recovery.`);
       application?.close();

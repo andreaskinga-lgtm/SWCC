@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import electron from 'electron';
 import electronUpdater from 'electron-updater';
 import { createServer } from 'node:http';
@@ -10,6 +10,7 @@ import electronTransport from 'electron-updater/out/electronHttpExecutor.js';
 const payload = Buffer.from('Controlled updater verified payload\n');
 const sha512 = createHash('sha512').update(payload).digest('base64');
 const artifactName = `SWCC-${process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0'}-${process.platform}-${process.arch}.${process.platform === 'win32' ? 'exe' : 'zip'}`;
+let releaseSlowCheck;
 
 function record(entry) {
   const log = process.env.SWCC_TEST_UPDATER_LOG;
@@ -22,8 +23,10 @@ class ControlledUpdater extends EventEmitter {
   allowPrerelease = true;
   allowDowngrade = true;
   downloads = 0;
+  checks = 0;
 
   async checkForUpdates() {
+    this.checks++;
     record({
       type: 'check',
       autoDownload: this.autoDownload,
@@ -31,7 +34,11 @@ class ControlledUpdater extends EventEmitter {
       allowPrerelease: this.allowPrerelease,
       allowDowngrade: this.allowDowngrade,
     });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'slow-check' && this.checks === 2) {
+      await new Promise(resolve => { releaseSlowCheck = resolve; });
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
     if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'failure') {
       throw new Error('The controlled release service failed.');
     }
@@ -53,10 +60,23 @@ class ControlledUpdater extends EventEmitter {
     this.emit('download-progress', {
       percent: 50, transferred: payload.length / 2, total: payload.length, bytesPerSecond: 100,
     });
-    await new Promise(resolve => setTimeout(resolve, 700));
     const directory = join(electron.app.getPath('userData'), 'controlled-updater-cache');
     mkdirSync(directory, { recursive: true });
     const file = join(directory, artifactName);
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'cancelled-late') {
+      const cancelled = new Promise(resolve => {
+        cancellationToken?.onCancel(() => resolve());
+      });
+      setTimeout(() => {
+        writeFileSync(file, payload);
+        this.emit('update-downloaded', {
+          version: process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0', downloadedFile: file,
+        });
+      }, 700);
+      await cancelled;
+      return [file];
+    }
+    await new Promise(resolve => setTimeout(resolve, 700));
     writeFileSync(file, process.env.SWCC_TEST_UPDATER_SCENARIO === 'invalid' && this.downloads === 1
       ? Buffer.from('Invalid downloaded payload\n') : payload);
     this.emit('update-downloaded', {
@@ -128,3 +148,60 @@ async function realMacUpdater() {
 
 export const autoUpdater = process.env.SWCC_TEST_UPDATER_SCENARIO?.startsWith('upstream')
   ? await realMacUpdater() : new ControlledUpdater();
+
+function createControlledClock() {
+  let now = 0;
+  let nextId = 0;
+  const timers = new Map();
+  const clock = {
+    setTimeout(callback, delay) {
+      const id = ++nextId;
+      timers.set(id, { due: now + Math.max(0, Number(delay) || 0), callback });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(Number(id));
+    },
+  };
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (request.method === 'POST' && url.pathname === '/release-check') {
+      releaseSlowCheck?.();
+      releaseSlowCheck = undefined;
+      response.writeHead(204).end();
+      return;
+    }
+    const milliseconds = Number(url.searchParams.get('milliseconds'));
+    if (request.method !== 'POST' || url.pathname !== '/advance' || !Number.isSafeInteger(milliseconds) || milliseconds < 0) {
+      response.writeHead(400).end();
+      return;
+    }
+    const target = now + milliseconds;
+    let fired = 0;
+    while (true) {
+      const due = [...timers.entries()]
+        .filter(([, timer]) => timer.due <= target)
+        .sort((left, right) => left[1].due - right[1].due || left[0] - right[0])[0];
+      if (!due) break;
+      const [id, timer] = due;
+      timers.delete(id);
+      now = timer.due;
+      timer.callback();
+      if (++fired > 1000) throw new Error('The controlled updater clock exceeded its timer limit.');
+    }
+    now = target;
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ now }));
+  });
+  server.listen(0, '127.0.0.1', () => {
+    const controlFile = process.env.SWCC_TEST_CLOCK_CONTROL_FILE;
+    if (controlFile) {
+      mkdirSync(dirname(controlFile), { recursive: true });
+      writeFileSync(controlFile, JSON.stringify({ port: server.address().port }));
+    }
+  });
+  electron.app.once('will-quit', () => server.close());
+  return clock;
+}
+
+export const clock = process.env.SWCC_TEST_CONTROLLED_CLOCK === '1' ? createControlledClock() : undefined;

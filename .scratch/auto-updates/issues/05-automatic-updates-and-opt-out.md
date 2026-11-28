@@ -4,19 +4,30 @@
 
 **Blocked by:** [03: Manual downloads and persistent update readiness](03-manual-download-and-readiness.md).
 
-Status: ready-for-agent
+Status: resolved
 
-- [ ] Automatic updates are enabled when no preference has been saved, with a clear Settings control for switching to manual-only mode.
-- [ ] With automatic updates enabled, perform a non-blocking check shortly after usable startup and every six hours while the app remains open.
-- [ ] A newer eligible stable release found in automatic mode downloads in the background using the established download/readiness flow.
-- [ ] Do not overlap checks or downloads, and do not add an updater process that runs after SWCC closes.
-- [ ] Disabling automatic updates stops future scheduled checks and cancels an active download. Cancellation cannot be undone by a stale event, scheduled task, or automatic retry.
-- [ ] An already verified complete update remains available for explicit installation after automatic updates are disabled.
-- [ ] In manual-only mode, "Check for updates" only checks; "Download update" and "Restart to update" remain separate explicit actions.
-- [ ] The preference persists across app restarts, applies across all years on this installation, and remains unchanged by full-backup restore.
-- [ ] Store the preference outside the backup/restore payload without changing the application database schema, archive format, or existing recovery behavior.
-- [ ] Network/check/download failures leave normal app use unaffected. Automatic mode can retry on a later scheduled check; manual mode never silently resumes background activity.
-- [ ] Tests measure behavior with a controlled clock: a startup check, no periodic check before six hours, a check at six hours, no overlap, and no activity after exit. Asserting an interval constant is not sufficient.
-- [ ] Desktop integration tests cover default-on behavior, persisted manual-only mode, no automatic traffic when disabled, cancellation races, completed-update retention, and unchanged preferences after a real restore.
+- [x] Automatic updates are enabled when no preference has been saved, with a clear Settings control for switching to manual-only mode.
+- [x] With automatic updates enabled, perform a non-blocking check shortly after usable startup and every six hours while the app remains open.
+- [x] A newer eligible stable release found in automatic mode downloads in the background using the established download/readiness flow.
+- [x] Do not overlap checks or downloads, and do not add an updater process that runs after SWCC closes.
+- [x] Disabling automatic updates stops future scheduled checks and cancels an active download. Cancellation cannot be undone by a stale event, scheduled task, or automatic retry.
+- [x] An already verified complete update remains available for explicit installation after automatic updates are disabled.
+- [x] In manual-only mode, "Check for updates" only checks; "Download update" and "Restart to update" remain separate explicit actions.
+- [x] The preference persists across app restarts, applies across all years on this installation, and remains unchanged by full-backup restore.
+- [x] Store the preference outside the backup/restore payload without changing the application database schema, archive format, or existing recovery behavior.
+- [x] Network/check/download failures leave normal app use unaffected. Automatic mode can retry on a later scheduled check; manual mode never silently resumes background activity.
+- [x] Tests measure behavior with a controlled clock: a startup check, no periodic check before six hours, a check at six hours, no overlap, and no activity after exit. Asserting an interval constant is not sufficient.
+- [x] Desktop integration tests cover default-on behavior, persisted manual-only mode, no automatic traffic when disabled, cancellation races, completed-update retention, and unchanged preferences after a real restore.
 
 Source: [Automatic updates and Settings spec](../spec.md).
+
+## Comments
+
+- Implemented default-on scheduling after the renderer becomes usable, six-hour checks, background download through the existing coordinator, and atomic installation-wide preference persistence at `<storage root>/updates/preferences.json`. Manual-only checks remain check-only; disabling automatic mode cancels an active download and invalidates stale completion/retry paths without deleting a verified update.
+- TDD red: `npm run build && ./node_modules/.bin/playwright test tests/desktop/updates.spec.ts --grep "automatic updates are enabled by default"` failed because the Settings control did not exist; the focused test passed after implementation.
+- `npm ci --no-audit --no-fund` — installed locked dependencies after the missing Playwright runner failure.
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm run build` — passed (Vite reports the existing large-chunk advisory).
+- `./node_modules/.bin/playwright test tests/desktop/updates.spec.ts --grep "automatic updates are enabled by default|automatic mode checks and downloads|turning off automatic updates|automatic download failures retry|disabling automatic updates retains|automatic checks wait six hours|checking discovers a newer stable release|explicit download shows progress|cancelling a download|bridge coalesces downloads|full backup and dataset replacement|coalesces concurrent update checks|reports check failures"` — 13 passed using the real Electron/main-process boundary and controlled updater clock. Covered startup/download, six-hour threshold/no overlap/shutdown, opt-out persistence and no background traffic, cancellation/late completion, ready retention, retry, manual check-only behavior, and real full-backup/restore preference preservation.
+- Broad Playwright and installed-upgrade acceptance were not run; no installer behavior is claimed.

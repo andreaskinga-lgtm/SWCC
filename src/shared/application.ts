@@ -131,6 +131,7 @@ export interface OperationError {
 export type Result<T> = { ok: true; value: T } | { ok: false; error: OperationError };
 export interface UpdateState {
   currentVersion: string;
+  automaticUpdatesEnabled: boolean;
   status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'no-update' | 'error' | 'unavailable';
   candidateVersion?: string;
   progress?: { percent: number; transferred: number; total: number; bytesPerSecond: number };
@@ -227,6 +228,7 @@ export interface ApplicationOperations extends ReviewOperations {
 }
 export interface DesktopOperations extends ApplicationOperations {
   getUpdateState(): Promise<Result<UpdateState>>;
+  setAutomaticUpdates(enabled: boolean): Promise<Result<UpdateState>>;
   checkForUpdates(): Promise<Result<UpdateState>>;
   downloadUpdate(): Promise<Result<UpdateState>>;
   cancelUpdateDownload(): Promise<Result<UpdateState>>;

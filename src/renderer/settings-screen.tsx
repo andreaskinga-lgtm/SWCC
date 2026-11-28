@@ -8,6 +8,7 @@ export type SettingsSection = 'updates' | 'backup';
 function UpdatesPanel({ operations }: { operations: DesktopOperations }) {
   const [state, setState] = useState<UpdateState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [savingPreference, setSavingPreference] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -61,6 +62,20 @@ function UpdatesPanel({ operations }: { operations: DesktopOperations }) {
     else setLoadError(result.error.message);
   }
 
+  async function setAutomaticUpdates(enabled: boolean) {
+    setSavingPreference(true);
+    const result = await operations.setAutomaticUpdates(enabled);
+    if (result.ok) {
+      setState(result.value);
+      setLoadError(null);
+    } else {
+      const current = await operations.getUpdateState();
+      if (current.ok) setState(current.value);
+      setLoadError(result.error.message);
+    }
+    setSavingPreference(false);
+  }
+
   const statusMessage = loadError
     ? `Update status is unavailable: ${loadError}`
     : state?.status === 'idle' ? 'Check for a newer stable release when you are ready.'
@@ -75,6 +90,13 @@ function UpdatesPanel({ operations }: { operations: DesktopOperations }) {
 
   return <div className="settings-updates">
     <p className="settings-update-version">Current version: <strong>{state?.currentVersion ?? 'Loading…'}</strong></p>
+    <label className="settings-auto-updates">
+      <input type="checkbox" aria-label="Automatically check for and download updates"
+        checked={state?.automaticUpdatesEnabled ?? true}
+        disabled={!state || state.status === 'unavailable' || savingPreference}
+        onChange={event => void setAutomaticUpdates(event.currentTarget.checked)} />
+      <span>Automatically check for and download updates</span>
+    </label>
     <div className="settings-update-actions">
       <button type="button" className="secondary"
         disabled={!state || state.status === 'checking' || state.status === 'downloading' || state.status === 'ready' || state.status === 'unavailable'}

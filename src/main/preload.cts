@@ -25,6 +25,7 @@ const operations: DesktopOperations = {
   recordDeclaration: input => invoke('swcc:record-declaration', input),
   getState: () => invoke('swcc:get-state'),
   getUpdateState: () => invoke('swcc:get-update-state', undefined, 'The desktop connection failed. Restart SWCC to check for updates.'),
+  setAutomaticUpdates: enabled => invoke('swcc:set-automatic-updates', enabled, 'The desktop connection failed. Restart SWCC before changing automatic updates.'),
   checkForUpdates: () => invoke('swcc:check-for-updates', undefined, 'The desktop connection failed. Restart SWCC before retrying the update check.'),
   downloadUpdate: () => invoke('swcc:download-update', undefined, 'The desktop connection failed. Restart SWCC before retrying the update download.'),
   cancelUpdateDownload: () => invoke('swcc:cancel-update-download', undefined, 'The desktop connection failed. Restart SWCC before retrying cancellation.'),
