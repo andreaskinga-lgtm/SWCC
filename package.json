@@ -16,7 +16,7 @@
     "test": "node scripts/test.mjs",
     "test:desktop": "npm run build && playwright test",
     "package:dir": "npm run build && electron-builder --dir",
-    "package:mac": "npm run build && electron-builder --mac dmg",
+    "package:mac": "npm run build && electron-builder --mac dmg zip",
     "package:win": "npm run build && electron-builder --win nsis --x64",
     "postinstall": "electron-builder install-app-deps"
   },
@@ -36,6 +36,7 @@
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@types/better-sqlite3": "9.6.0",
+    "@types/js-yaml": "4.0.9",
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
@@ -45,6 +46,7 @@
     "electron": "38.8.6",
     "electron-builder": "26.18.1",
     "eslint": "10.14.0",
+    "js-yaml": "4.3.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "vite": "8.3.5",

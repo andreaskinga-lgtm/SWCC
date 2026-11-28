@@ -20,7 +20,7 @@ npm run test:desktop # production file:// renderer in real Electron, no Vite ser
 npm run build
 npm start            # production assets; build first
 npm run package:dir
-npm run package:mac  # DMG for the current Mac architecture; signing credentials below
+npm run package:mac  # DMG and updater ZIP for the current Mac architecture; signing credentials below
 npm run package:win  # unsigned x64 NSIS installer on Windows
 ```
 
@@ -72,7 +72,7 @@ Before building releases, configure these **SWCC repository secrets** at **Setti
 
 The Developer ID Application certificate can sign both apps; SWCC keeps its own stable app ID. In Keychain Access, find the certificate under **My Certificates**, expand it to check that its private key is present, then export it as a password-protected `.p12`. Encode the export with `base64 -i "/absolute/path/certificate.p12"` and paste its output into `CSC_LINK`. Do not commit the certificate, passwords or base64 data, or paste them into issues/chat. Use a separate app-specific password labeled SWCC so it can be revoked independently of POTool.
 
-For a build without publishing, open **Actions → Release → Run workflow** on `main`. The workflow checks types, lint and real-SQLite operations, then builds on native Windows, Intel Mac and Apple Silicon Mac runners. Missing macOS credentials fail the build instead of silently producing unsigned downloads. macOS builds use hardened runtime, a Developer ID signature and Apple notarization; signature, stapled ticket and Gatekeeper assessments must pass. Each packaged executable must also pass offline creation/restart, PDF review, forms export and full-backup smoke tests before its installer is uploaded. Download the three `installer-*` artifacts from the run; these expire after 14 days. Failure traces appear in `diagnostics-*` artifacts.
+For a build without publishing, open **Actions → Release → Run workflow** on `main`. The workflow checks types, lint and real-SQLite operations, then builds Windows x64, Intel Mac and Apple Silicon Mac on their native runners with publication disabled. Missing macOS credentials fail the build instead of silently producing unsigned downloads. macOS builds use hardened runtime, a Developer ID signature and Apple notarization; signature, stapled ticket and Gatekeeper assessments must pass. Each packaged executable must also pass offline creation/restart, PDF review, forms export and full-backup smoke tests. The assembly job combines the two builder-generated macOS manifests, verifies updater payload names, versions, sizes and hashes against local artifacts, and generates `SHA256SUMS.txt` for the three manual installers. Download the assembled `release-assets` artifact to inspect the complete draft payload; it expires after 14 days. Failure traces appear in `diagnostics-*` artifacts. A workflow-dispatch build does not create or publish a GitHub release.
 
 To prepare the first public version, after merging this setup:
 
@@ -85,19 +85,24 @@ git push origin v0.1.0
 
 For subsequent versions, run `npm version patch --no-git-tag-version` (or `minor` / `major`), commit and push both `package.json` and `package-lock.json`, then create and push the matching `v<version>` tag. The workflow rejects mismatched versions/tags. Tags containing a prerelease version, such as `v0.2.0-beta.1`, create prerelease drafts.
 
-A successful tag build creates a **draft**, not an immediately public release, with all three installers, `SHA256SUMS.txt`, installation notes and generated change notes. Open **Releases**, review the draft, install and check each target you intend to support, then select **Publish release**. Users can download without Node/npm from [the latest published release](https://github.com/andreaskinga-lgtm/SWCC/releases/latest); prereleases are listed on [the releases page](https://github.com/andreaskinga-lgtm/SWCC/releases).
+A successful tag build creates a **draft**, not an immediately public release, with the three manual installers, updater ZIPs and metadata, applicable blockmaps, `SHA256SUMS.txt`, installation notes and generated change notes. Open **Releases**, review the complete draft and publish it deliberately. Only a published stable release is eligible for in-app updates; drafts and prereleases remain unavailable to stable clients.
 
 | Download | Target |
 | --- | --- |
 | `SWCC-<version>-win-x64.exe` | Windows 11, x64, per-user NSIS installer |
 | `SWCC-<version>-mac-arm64.dmg` | Apple Silicon Mac, macOS 14+ |
 | `SWCC-<version>-mac-x64.dmg` | Intel Mac, macOS 14+ |
+| `SWCC-<version>-mac-arm64.zip` | Apple Silicon in-app updater payload |
+| `SWCC-<version>-mac-x64.zip` | Intel in-app updater payload |
+| `latest.yml`, `latest-mac.yml`, and applicable `*.blockmap` files | Generated updater metadata and differential-download data; keep these release assets attached |
+
+The first updater-enabled release must be installed manually because earlier SWCC installations do not contain updater code. Download the matching DMG or Windows installer from the release and install it once; later published stable releases can be acquired by the app. If an in-app update cannot replace an installation because it is on a read-only volume or lacks write permission, use the matching manual installer from that release and install it in a writable location. Do not bypass OS permissions or protections. `SHA256SUMS.txt` covers the three manual installers; updater manifests carry their own per-payload SHA-512 hashes and sizes.
 
 If a job fails, fix the reported cause and rerun it, or release a new version for code changes. An existing release is never overwritten: if creation failed after leaving an incomplete draft, delete only that draft before rerunning the release job. Keep published tags immutable. Checksum verification uses `shasum -a 256 <download>` on macOS or `Get-FileHash <download> -Algorithm SHA256` in Windows PowerShell and the corresponding value in `SHA256SUMS.txt`.
 
 macOS release apps are **Developer ID signed and Apple-notarized**, not Mac App Store submissions. The entitlement file grants Electron JIT support without the legacy unsigned-executable-memory permission. The Apple Developer account does not sign Windows applications: Windows downloads remain **unsigned** and may show SmartScreen warnings or managed-policy blocks. Windows publisher signing requires a separate trusted code-signing certificate or signing service.
 
-Settings displays the running version and can manually check the configured public GitHub release source for a newer stable version. Checking does not download or install an update. The current release workflow still needs updater manifests and payloads before published releases can serve that check; use the existing manual installers until that release work is complete. Keep `org.swcc.desktop` and the `SWCC` storage directory unchanged, and create a full-app backup before upgrading. Controlled updater tests and packaged smoke tests do not certify installed version-to-version upgrades.
+Settings displays the running version and can check the configured public GitHub release source for a newer stable version. A completed published release supplies both generated manifests and all payloads the updater references. Keep `org.swcc.desktop` and the `SWCC` storage directory unchanged, and create a full-app backup before upgrading. The release-contract validator and packaged smoke tests verify metadata and app packaging, not installed version-to-version upgrades. Real installed acceptance on Windows x64, macOS x64 and macOS arm64 remains deferred to ticket 08; do not report those upgrades as passed until tested on the supported systems.
 
 ## Storage and upgrades
 
