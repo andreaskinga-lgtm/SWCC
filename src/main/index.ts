@@ -36,6 +36,8 @@ let application: ReturnType<typeof openApplication> | null = null;
 let updateCoordinator: UpdateCoordinator | null = null;
 let approvedClose = false;
 let closeRequested = false;
+let closeReason: 'quit' | 'update' = 'quit';
+let closeCompleting = false;
 let exportingForms: Promise<Result<unknown>> | null = null;
 
 async function loadUpdateProvider(): Promise<{ updater: UpdateProvider; available: boolean; clock?: UpdateClock }> {
@@ -52,10 +54,11 @@ async function loadUpdateProvider(): Promise<{ updater: UpdateProvider; availabl
   return { updater, available: true, clock: testModule.clock };
 }
 
-function requestClose() {
+function requestClose(reason: 'quit' | 'update' = 'quit') {
   closeRequested = true;
+  closeReason = reason;
   if (window && !window.webContents.isDestroyed()) {
-    window.webContents.send('swcc:close-requested');
+    window.webContents.send('swcc:close-requested', reason);
     window.show();
     window.focus();
   }
@@ -80,7 +83,12 @@ if (startupFailure) {
   app.whenReady().then(async () => {
     try {
       const { updater, available, clock } = await loadUpdateProvider();
-      updateCoordinator = createUpdateCoordinator(updater, app.getVersion(), available, join(storageRoot, 'updates'), clock);
+      const installationPath = app.isPackaged
+        ? process.platform === 'darwin' ? join(process.execPath, '../../..') : process.execPath
+        : undefined;
+      updateCoordinator = createUpdateCoordinator(
+        updater, app.getVersion(), available, join(storageRoot, 'updates'), clock, installationPath,
+      );
       app.once('will-quit', () => updateCoordinator?.stopAutomaticUpdates());
       await updateCoordinator.initialize();
       const directory = fileURLToPath(new URL('.', import.meta.url));
@@ -218,6 +226,11 @@ if (startupFailure) {
       }
       installWindowChrome(window, trusted, trustedURL);
       const unsubscribeUpdateState = updateCoordinator.subscribe(state => {
+        if (state.failure === 'install') {
+          approvedClose = false;
+          closeCompleting = false;
+          closeRequested = false;
+        }
         if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
           window.webContents.send('swcc:update-state-changed', state);
       });
@@ -225,6 +238,7 @@ if (startupFailure) {
       for (const [channel, key] of Object.entries(channels)) {
         ipcMain.handle(channel, (event, input: unknown) => {
           if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+          if (closeCompleting) return { ok: false, error: { code: 'BUSY', message: 'SWCC is finishing a safe close. Wait before starting another operation.' } };
           if (key === 'recordReviewVisits' && (!window?.isVisible() || !window.isFocused() || window.isMinimized()))
             return { ok: false, error: { code: 'INACTIVE', message: 'Return to the active reader to track this page.' } };
           const operation = operations[key] as (input: unknown) => Promise<Result<unknown>>;
@@ -262,6 +276,26 @@ if (startupFailure) {
         if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Updates are not ready.' } };
         return updateCoordinator.cancelUpdateDownload();
       });
+      ipcMain.handle('swcc:restart-to-update', event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (closeCompleting || (closeRequested && closeReason === 'update'))
+          return { ok: false, error: { code: 'BUSY', message: 'A restart request is already being checked.' } };
+        if (updateCoordinator?.getState().status !== 'ready')
+          return { ok: false, error: { code: 'UPDATE', message: 'Download and verify an update before restarting to update.' } };
+        requestClose('update');
+        return { ok: true, value: undefined };
+      });
+      ipcMain.handle('swcc:open-update-installer', async event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        const url = updateCoordinator?.getState().installerUrl;
+        if (!url) return { ok: false, error: { code: 'UPDATE', message: 'No matching manual installer is available.' } };
+        try {
+          await shell.openExternal(url);
+          return { ok: true, value: undefined };
+        } catch {
+          return { ok: false, error: { code: 'UPDATE', message: `Could not open the matching release installer. Open ${url} in your browser.` } };
+        }
+      });
       const readerActive = () => Boolean(window?.isVisible() && window.isFocused() && !window.isMinimized());
       ipcMain.handle('swcc:reader-active', event => trusted(event)
         ? { ok: true, value: readerActive() }
@@ -273,29 +307,46 @@ if (startupFailure) {
       window.on('hide', notifyReaderActive);
       window.on('minimize', notifyReaderActive);
       window.on('restore', notifyReaderActive);
-      ipcMain.handle('swcc:complete-close', async event => {
+      ipcMain.handle('swcc:complete-close', async (event, input?: { reason?: string; error?: string }) => {
         if (!trusted(event) || !closeRequested) return { ok: false, error: { code: 'IPC', message: 'No close request is pending.' } };
-        await exportingForms;
-        const progress = await operations.getBackupProgress();
-        if (!progress.ok || progress.value.phase !== 'idle') return {
-          ok: false, error: { code: 'BUSY', message: 'A full backup is still running. Wait for it to finish or cancel it, then close SWCC deliberately.' },
-        };
-        const portfolio = await operations.getPortfolioProgress();
-        if (!portfolio.ok || portfolio.value.phase !== 'idle') return {
-          ok: false, error: { code: 'BUSY', message: 'A portfolio export is still running. Wait for it to finish or cancel it, then close SWCC deliberately.' },
-        };
-        const restore = await operations.getRestoreProgress();
-        if (!restore.ok || !['idle', 'preview'].includes(restore.value.phase)) return {
-          ok: false, error: { code: 'BUSY', message: ['protecting', 'moving', 'reopening', 'verifying', 'recovering'].includes(restore.ok ? restore.value.phase : '')
-            ? 'Dataset replacement is still running. Wait for validation or recovery, then close SWCC deliberately.'
-            : 'Backup inspection is still running. Wait for it or cancel inspection, then close SWCC deliberately.' },
-        };
-        const cancelled = await operations.cancelRestorePreview();
-        if (!cancelled.ok) return cancelled;
-        approvedClose = true;
-        // Allow the IPC acknowledgement to reach the renderer before destruction.
-        setImmediate(() => app.quit());
-        return { ok: true, value: undefined };
+        const updating = closeReason === 'update';
+        if (updating !== (input?.reason === 'update') || closeCompleting)
+          return { ok: false, error: { code: 'IPC', message: 'This close request is no longer pending. Request restart again.' } };
+        if (updating) closeRequested = false;
+        if (input?.error) return { ok: false, error: { code: 'UPDATE', message: input.error } };
+        closeCompleting = true;
+        try {
+          const nextAction = updating ? 'choose Restart to update again' : 'close SWCC deliberately';
+          if (updating && exportingForms) return { ok: false, error: { code: 'BUSY', message: `A Forms PDF export is still running. Finish it, then ${nextAction}.` } };
+          await exportingForms;
+          const progress = await operations.getBackupProgress();
+          if (!progress.ok || progress.value.phase !== 'idle') return {
+            ok: false, error: { code: 'BUSY', message: `A full backup is still running. Wait for it to finish or cancel it, then ${nextAction}.` },
+          };
+          const portfolio = await operations.getPortfolioProgress();
+          if (!portfolio.ok || portfolio.value.phase !== 'idle') return {
+            ok: false, error: { code: 'BUSY', message: `A portfolio export is still running. Wait for it to finish or cancel it, then ${nextAction}.` },
+          };
+          const restore = await operations.getRestoreProgress();
+          if (!restore.ok || !['idle', 'preview'].includes(restore.value.phase)) return {
+            ok: false, error: { code: 'BUSY', message: ['protecting', 'moving', 'reopening', 'verifying', 'recovering'].includes(restore.ok ? restore.value.phase : '')
+              ? `Dataset replacement is still running. Wait for validation or recovery, then ${nextAction}.`
+              : `Backup inspection is still running. Wait for it or cancel inspection, then ${nextAction}.` },
+          };
+          const cancelled = await operations.cancelRestorePreview();
+          if (!cancelled.ok) return cancelled;
+          const drained = await application!.drainMutations();
+          if (!drained.ok) return drained;
+          if (updating) {
+            const installed = await updateCoordinator!.installReadyUpdate(() => { approvedClose = true; });
+            if (!installed.ok) approvedClose = false;
+            return installed;
+          }
+          approvedClose = true;
+          // Allow the IPC acknowledgement to reach the renderer before destruction.
+          setImmediate(() => app.quit());
+          return { ok: true, value: undefined };
+        } finally { if (!approvedClose) closeCompleting = false; }
       });
       if (devURL) await window.loadURL(trustedURL);
       else await window.loadFile(rendererPath);

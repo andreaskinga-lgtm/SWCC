@@ -3,6 +3,8 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import yauzl from 'yauzl';
 import { closeDesktop, desktopEnvironment } from './environment.js';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
@@ -13,6 +15,29 @@ let root: string;
 let updaterLog: string;
 let updaterClockFile: string;
 let backupOutput: string | undefined;
+
+async function readyUpdate() {
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toBeVisible();
+}
+
+async function createPackage() {
+  await page.getByRole('navigation').getByRole('button', { name: 'All years', exact: true }).click();
+  await page.getByLabel('New package year').fill('2024');
+  await page.getByLabel('New package year').press('Enter');
+  const result = await page.evaluate(() => window.swcc.getState());
+  if (!result.ok || !result.value.selectedPackage) throw new Error('Package creation failed.');
+  return result.value.selectedPackage;
+}
+
+function storageFixture(action: string) {
+  const executable = createRequire(import.meta.url)('electron') as string;
+  const result = spawnSync(executable, ['tests/desktop/storage-fixture.mjs', resolve(root, 'dataset/database.sqlite'), action], {
+    env: { ...desktopEnvironment(), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8',
+  });
+  if (result.status !== 0) throw new Error(result.stderr);
+}
 
 async function openUpdates(
   scenario: string | null,
@@ -77,6 +102,10 @@ async function releaseUpdaterCheck() {
 function updaterCalls(): { type: string; [key: string]: unknown }[] {
   if (!existsSync(updaterLog)) return [];
   return readFileSync(updaterLog, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+
+function updaterCallTypes() {
+  return updaterCalls().map(call => call.type);
 }
 
 test.afterEach(async () => {
@@ -231,6 +260,208 @@ test('explicit download shows progress and verified readiness without installing
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 });
 
+test('Restart to update explicitly hands a verified update to the installer and closes safely', async () => {
+  await openUpdates('available');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download', 'install']);
+});
+
+test('a native permission failure keeps SWCC open and offers the matching manual installer', async () => {
+  await openUpdates('install-permission');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('read-only');
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('manual installer');
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toBeEnabled();
+  expect(desktop.windows()).toHaveLength(1);
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => {
+      process.env.SWCC_TEST_OPENED_INSTALLER = url;
+    };
+  });
+  await page.getByRole('button', { name: 'Open matching release installer', exact: true }).click();
+  const platform = process.platform === 'darwin' ? 'mac' : 'win';
+  const extension = process.platform === 'darwin' ? 'dmg' : 'exe';
+  expect(await desktop.evaluate(() => process.env.SWCC_TEST_OPENED_INSTALLER))
+    .toBe(`https://github.com/andreaskinga-lgtm/SWCC/releases/download/v0.3.0/SWCC-0.3.0-${platform}-${process.arch}.${extension}`);
+  await desktop.close();
+  expect(readFileSync(updaterLog, 'utf8').trim().split('\n').map(line => JSON.parse(line).type))
+    .toEqual(['check', 'download', 'install']);
+});
+
+for (const kind of ['activity', 'goal'] as const) test(`an unfinished ${kind} blocks restart with an explanation and keeps its input until deliberately dismissed`, async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  await createPackage();
+  await page.getByRole('navigation').getByRole('button', { name: kind === 'activity' ? 'Development plan' : 'Self-assessment', exact: true }).click();
+  await page.getByRole('button', { name: kind === 'activity' ? 'Add activity' : 'Add goal', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: kind === 'activity' ? 'Record an activity' : 'Add a learning goal', exact: true });
+  const title = dialog.getByLabel(kind === 'activity' ? 'Activity title' : 'Goal title', { exact: true });
+  await title.fill(`Keep this unfinished ${kind}`);
+  expect(await page.evaluate(() => window.swcc.restartToUpdate())).toEqual({ ok: true, value: undefined });
+  await expectActionFeedback(page, 'Finish or deliberately dismiss');
+  await dismissActionFeedback(page);
+  await expect(title).toHaveValue(`Keep this unfinished ${kind}`);
+  expect(updaterCallTypes()).not.toContain('install');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.waitForTimeout(200);
+  expect(desktop.windows()).toHaveLength(1);
+  expect(updaterCallTypes()).not.toContain('install');
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  expect(updaterCallTypes().filter(type => type === 'install')).toHaveLength(1);
+});
+
+test('explicit restart flushes pending draft and review input and re-arms a ready cache only with fresh consent', async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  const pkg = await createPackage();
+  await page.getByRole('navigation').getByRole('button', { name: 'Self-assessment', exact: true }).click();
+  await page.getByLabel('Strengths').fill('Draft flushed before installer handoff');
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  await openUpdates('available', '0.3.0', true);
+  expect(await page.evaluate(() => window.swcc.getState()))
+    .toMatchObject({ ok: true, value: { selectedPackage: { strengths: 'Draft flushed before installer handoff' } } });
+  expect(updaterCallTypes()).toEqual(['check', 'download', 'install']);
+  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  await openUpdates('available', '0.3.0', true);
+  expect(await page.evaluate(id => window.swcc.getReview(id), pkg.id))
+    .toMatchObject({ ok: true, value: { zoom: 125 } });
+  expect(updaterCallTypes()).toEqual(['check', 'download', 'install', 'check', 'download', 'install']);
+});
+
+for (const kind of ['draft', 'review'] as const) test(`failed ${kind} saves block restart and preserve input without a queued installation after retry`, async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  await createPackage();
+  await page.getByRole('navigation').getByRole('button', { name: kind === 'draft' ? 'Self-assessment' : 'Review', exact: true }).click();
+  if (kind === 'review') await expect(page.locator('canvas')).toBeVisible();
+  storageFixture(kind === 'draft' ? 'true' : 'review-position-fail');
+  if (kind === 'draft') await page.getByLabel('Strengths').fill('Retained after a blocked restart');
+  else await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await expectActionFeedback(page, 'work could not be saved');
+  await dismissActionFeedback(page);
+  await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
+  if (kind === 'draft') await expect(page.getByLabel('Strengths')).toHaveValue('Retained after a blocked restart');
+  else await expect(page.getByRole('button', { name: 'Zoom out', exact: true })).toBeEnabled();
+  expect(updaterCallTypes()).not.toContain('install');
+  storageFixture(kind === 'draft' ? 'false' : 'review-position-repair');
+  await page.getByRole('button', { name: kind === 'draft' ? 'Retry save' : 'Retry review save', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+  await page.waitForTimeout(200);
+  expect(desktop.windows()).toHaveLength(1);
+  expect(updaterCallTypes()).not.toContain('install');
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  expect(updaterCallTypes().filter(type => type === 'install')).toHaveLength(1);
+});
+
+for (const kind of ['backup', 'forms', 'portfolio', 'restore'] as const) test(`active ${kind} work blocks restart rather than queuing installation when the native dialog finishes`, async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  const pkg = await createPackage();
+  await desktop.evaluate(({ dialog }) => {
+    const choose = () => new Promise<Electron.SaveDialogReturnValue & Electron.OpenDialogReturnValue>(resolveDialog => {
+      (globalThis as typeof globalThis & { releaseUpdateDialog: () => void }).releaseUpdateDialog =
+        () => resolveDialog({ canceled: true, filePath: '', filePaths: [] });
+    });
+    dialog.showSaveDialog = choose;
+    dialog.showOpenDialog = choose;
+  });
+  const running = page.evaluate(async ({ kind, id }) => {
+    if (kind === 'backup') return window.swcc.createFullBackup();
+    if (kind === 'restore') return window.swcc.inspectFullBackup();
+    if (kind === 'forms') return window.swcc.exportForms({ packageId: id, confirmDraft: true });
+    return window.swcc.exportPortfolio({ packageId: id, confirmDraft: true });
+  }, { kind, id: pkg.id });
+  await expect.poll(() => desktop.evaluate(() =>
+    Boolean((globalThis as typeof globalThis & { releaseUpdateDialog?: () => void }).releaseUpdateDialog))).toBe(true);
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await expectActionFeedback(page, 'still running');
+  await dismissActionFeedback(page);
+  expect(desktop.windows()).toHaveLength(1);
+  expect(updaterCallTypes()).not.toContain('install');
+  await desktop.evaluate(() => {
+    (globalThis as typeof globalThis & { releaseUpdateDialog: () => void }).releaseUpdateDialog();
+  });
+  expect(await running).toMatchObject({ ok: true, value: { cancelled: true } });
+  await page.waitForTimeout(200);
+  expect(updaterCallTypes()).not.toContain('install');
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  expect(updaterCallTypes().filter(type => type === 'install')).toHaveLength(1);
+});
+
+for (const failed of [false, true]) test(`restart drains a relevant in-flight evidence mutation ${failed ? 'and blocks its failed save' : 'before installer handoff'}`, async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  const pkg = await createPackage();
+  const created = await page.evaluate(record => window.swcc.createActivity({
+    packageId: record.id, expectedRevision: record.contentRevision, title: 'Evidence before update', goalIds: [],
+  }), pkg);
+  if (!created.ok) throw new Error(created.error.message);
+  const source = resolve(root, 'pending-evidence.txt');
+  if (!failed) writeFileSync(source, 'Evidence mutation completed before installation');
+  await desktop.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => new Promise(resolveDialog => {
+      (globalThis as typeof globalThis & { releaseUpdateEvidence: () => void }).releaseUpdateEvidence =
+        () => resolveDialog({ canceled: false, filePaths: [path] });
+    });
+  }, source);
+  const running = page.evaluate(record => window.swcc.importEvidence({
+    packageId: record.id, activityId: record.activities[0].id, expectedRevision: record.contentRevision,
+  }), created.value);
+  await expect.poll(() => desktop.evaluate(() =>
+    Boolean((globalThis as typeof globalThis & { releaseUpdateEvidence?: () => void }).releaseUpdateEvidence))).toBe(true);
+  await page.evaluate(() => window.swcc.restartToUpdate());
+  await page.waitForTimeout(200);
+  expect(desktop.windows()).toHaveLength(1);
+  expect(updaterCallTypes()).not.toContain('install');
+  await desktop.evaluate(() => {
+    (globalThis as typeof globalThis & { releaseUpdateEvidence: () => void }).releaseUpdateEvidence();
+  });
+  expect((await running).ok).toBe(!failed);
+  if (failed) {
+    await expectActionFeedback(page, 'Restart to update was blocked');
+    await dismissActionFeedback(page);
+    await page.waitForTimeout(200);
+    expect(updaterCallTypes()).not.toContain('install');
+    await page.evaluate(() => window.swcc.restartToUpdate());
+  }
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  if (!failed) {
+    await openUpdates('available', '0.3.0', true);
+    expect(await page.evaluate(id => window.swcc.getEvidence(id), pkg.id))
+      .toMatchObject({ ok: true, value: [{ originalName: 'pending-evidence.txt', integrity: 'readable' }] });
+  }
+});
+
+test('a payload corrupted after readiness cannot be installed or remain installable', async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  const ready = JSON.parse(readFileSync(resolve(root, 'updates/ready.json'), 'utf8'));
+  writeFileSync(ready.artifacts[0].path, Buffer.alloc(ready.artifacts[0].size, 0));
+  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expectActionFeedback(page, 'integrity');
+  await dismissActionFeedback(page);
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check for updates', exact: true })).toBeEnabled();
+  expect(desktop.windows()).toHaveLength(1);
+  expect(updaterCallTypes()).not.toContain('install');
+});
+
 test('an invalid downloaded payload cannot become ready and can be explicitly retried', async () => {
   await openUpdates('invalid');
   await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
@@ -250,7 +481,9 @@ test('a verified update survives ordinary exit and reopening offline without ano
   await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
   await page.getByRole('button', { name: 'Download update', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
-  await desktop.close();
+  const closed = desktop.waitForEvent('close');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await closed;
   await openUpdates('failure', '0.3.0', true);
   await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.3.0 is ready');
   await expect(page.getByText('Current version: 0.2.0')).toBeVisible();
@@ -350,6 +583,17 @@ test('the real macOS updater downloads and verifies without staging a native ins
     .toEqual(['/latest-mac.yml', `/SWCC-0.3.0-${process.platform}-${process.arch}.zip`]);
   expect(calls.filter(call => call.type === 'native-feed')).toHaveLength(1);
   expect(calls.filter(call => /native-check|install/.test(call.type))).toEqual([]);
+});
+
+test('the real macOS updater stages and hands off natively only after explicit restart consent', async () => {
+  test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+  await openUpdates('upstream-install');
+  await readyUpdate();
+  expect(updaterCallTypes().filter(type => /native-check|install/.test(type))).toEqual([]);
+  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  expect(updaterCallTypes().filter(type => /native-check|install/.test(type)))
+    .toEqual(['native-check', 'native-install']);
 });
 
 test('the real macOS updater rejects an upstream checksum mismatch rather than reporting ready', async () => {
