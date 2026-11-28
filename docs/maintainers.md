@@ -28,6 +28,34 @@ npm run package:win  # unsigned x64 NSIS installer on Windows
 
 For isolated manual checks, `npm run dev -- --user-data-dir="/absolute/path"` or `npm start -- --user-data-dir="/absolute/path"` chooses a separate storage root. This is a launch option, never an operation exposed to renderer content.
 
+Run desktop checks from an unlocked, interactive macOS session. Native focus gates
+reader progress, so a locked session can fail reader checks even when DOM focus
+appears active. Native full-screen transitions also require an interactive desktop.
+Do not bypass the native focus guard to make those checks pass.
+
+## Window chrome
+
+The learning-map workspace now uses the approved sidebar-led integrated header. Its 96px
+sidebar and existing canvas colors continue to the window edge. macOS retains native
+traffic lights at 12px top/left, with the sidebar icon at 48px. Windows uses custom
+caption controls with the approved 6px rounding and 4px inset.
+
+The [desktop window shell](../src/renderer/desktop-window.tsx) keeps caption controls
+separate from portfolio operations. The [window bridge contract](../src/shared/window-chrome.ts)
+is exposed through the sandboxed preload. Custom close requests use the same native
+close path and renderer draft-flush acknowledgement as the OS close button; they must
+not destroy the window or bypass pending saves.
+
+The integrated header stays visible while scrolling, including above compact navigation
+on narrow windows. Empty header areas are draggable; the year picker, save controls,
+and caption buttons are explicitly non-draggable.
+
+The primary-source prototype is archived on `prototype/seamless-topbar-956abf98`,
+commit `0d9a5ee`; only the approved production design remains on this branch. Exact
+Windows appearance was preferred over native caption-button styling. Windows-specific
+Snap Layouts hover behavior remains an installed-Windows acceptance check, not a
+guarantee established by macOS tests.
+
 ## Publishing releases
 
 Commit and push `.github/workflows/release.yml` and the packaging changes to `main` first. GitHub Actions must be enabled in the repository's **Settings → Actions → General**. Only the release job uses GitHub's automatic token with `contents: write`; no personal access token is needed by the workflow.

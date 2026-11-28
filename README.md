@@ -11,6 +11,8 @@ Built with Electron, React, TypeScript and SQLite, it runs on Windows and macOS.
 - Connect learning goals to activities, reflections, evidence files and links.
 - Export annual forms as a PDF or a complete portfolio ZIP with original evidence files.
 - Back up all years and evidence, preview a backup, and restore the complete dataset.
+- Use an integrated desktop header with native macOS window buttons and softened Windows
+  controls. Closing the window still saves pending drafts before quitting.
 
 SWCC records declaration dates but does not submit declarations or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
 
@@ -49,3 +51,8 @@ Run these from the repository directory after `npm ci`:
 Each command builds the app first and writes output to `release/`. Build macOS installers on macOS and Windows installers on Windows. macOS signing and notarization require additional setup; Windows installers are currently unsigned.
 
 Detailed development checks, signing setup, release publishing and implementation notes live in the [maintainer documentation](docs/maintainers.md).
+
+The approved topbar design prototype is preserved separately on
+`prototype/seamless-topbar-956abf98` (commit `0d9a5ee`). Production uses the sidebar-led
+design without a prototype switcher or fictional data. Native Windows Snap Layouts hover
+behavior for the custom caption controls still needs verification on Windows.
