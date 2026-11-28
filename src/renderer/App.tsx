@@ -776,7 +776,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
         complete={() => complete('plan')} busy={busy} motionDisabled={motion.disabled} />}
       {screen === 'review' && pkg && workflow && <Review packageId={pkg.id} year={pkg.year} operations={operations} session={reviewSession}
         feedback={workflow.steps.review} complete={() => complete('review')} busy={busy} />}
-      {screen === 'settings' && state && <SettingsScreen section={settingsSection} selectSection={setSettingsSection} disabled={busy}>
+      {screen === 'settings' && state && <SettingsScreen section={settingsSection} selectSection={setSettingsSection} disabled={busy} operations={operations}>
         <BackupScreen state={state} busy={busy} running={backupRunning} progress={backupProgress}
           backupMonitor={backupMonitor} restoreMonitor={restoreMonitor}
           backup={backup} cancel={() => void operations.cancelFullBackup().then(result => {

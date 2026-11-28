@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron';
+import electronUpdater from 'electron-updater';
 import { join, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdirSync, existsSync, readFileSync } from 'node:fs';
@@ -8,6 +9,14 @@ import { SOURCE_DOCUMENTS } from '../shared/application.js';
 import type { ApplicationOperations, Result } from '../shared/application.js';
 import { storageLayout } from './data/storage.js';
 import { installWindowChrome } from './window-chrome.js';
+import { createUpdateCoordinator } from './updates.js';
+import type { UpdateCoordinator, UpdateProvider } from './updates.js';
+
+const { autoUpdater } = electronUpdater;
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = false;
+autoUpdater.allowPrerelease = false;
+autoUpdater.allowDowngrade = false;
 
 // This name is an upgrade contract, independent of the npm package/executable.
 const customRoot = app.commandLine.getSwitchValue('user-data-dir');
@@ -24,9 +33,23 @@ try {
 
 let window: BrowserWindow | null = null;
 let application: ReturnType<typeof openApplication> | null = null;
+let updateCoordinator: UpdateCoordinator | null = null;
 let approvedClose = false;
 let closeRequested = false;
 let exportingForms: Promise<Result<unknown>> | null = null;
+
+async function loadUpdateProvider(): Promise<{ updater: UpdateProvider; available: boolean }> {
+  if (app.isPackaged) return { updater: autoUpdater, available: true };
+  const testModulePath = process.env.SWCC_TEST_UPDATER_MODULE;
+  if (!testModulePath) return { updater: autoUpdater, available: false };
+  const testModule = await import(pathToFileURL(testModulePath).href) as {
+    autoUpdater?: UpdateProvider;
+    default?: { autoUpdater?: UpdateProvider };
+  };
+  const updater = testModule.autoUpdater ?? testModule.default?.autoUpdater;
+  if (!updater) throw new Error('The controlled updater module does not export an updater.');
+  return { updater, available: true };
+}
 
 function requestClose() {
   closeRequested = true;
@@ -55,6 +78,8 @@ if (startupFailure) {
   });
   app.whenReady().then(async () => {
     try {
+      const { updater, available } = await loadUpdateProvider();
+      updateCoordinator = createUpdateCoordinator(updater, app.getVersion(), available);
       const directory = fileURLToPath(new URL('.', import.meta.url));
       application = openApplication(storageRoot, {}, {
         openExternal: url => shell.openExternal(url),
@@ -189,6 +214,11 @@ if (startupFailure) {
           && event.senderFrame?.url === trustedURL);
       }
       installWindowChrome(window, trusted, trustedURL);
+      const unsubscribeUpdateState = updateCoordinator.subscribe(state => {
+        if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
+          window.webContents.send('swcc:update-state-changed', state);
+      });
+      window.on('closed', unsubscribeUpdateState);
       for (const [channel, key] of Object.entries(channels)) {
         ipcMain.handle(channel, (event, input: unknown) => {
           if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
@@ -203,6 +233,16 @@ if (startupFailure) {
           return operation(input);
         });
       }
+      ipcMain.handle('swcc:get-update-state', event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Update checking is not ready.' } };
+        return { ok: true, value: updateCoordinator.getState() };
+      });
+      ipcMain.handle('swcc:check-for-updates', event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Update checking is not ready.' } };
+        return updateCoordinator.checkForUpdates();
+      });
       const readerActive = () => Boolean(window?.isVisible() && window.isFocused() && !window.isMinimized());
       ipcMain.handle('swcc:reader-active', event => trusted(event)
         ? { ok: true, value: readerActive() }

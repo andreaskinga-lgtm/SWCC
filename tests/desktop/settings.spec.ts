@@ -44,8 +44,10 @@ test('Settings opens Updates without a year and keeps full backup and restore av
   const backupAndRestore = settingsNavigation.getByRole('button', { name: 'Backup & Restore', exact: true });
   await expect(updates).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Updates', level: 2 })).toBeVisible();
-  await expect(page.getByText('Update controls will be available here in a future release.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /check for updates|download update|restart to update/i })).toHaveCount(0);
+  await expect(page.getByText(/^Current version: \d+\.\d+\.\d+$/)).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Update status' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check for updates', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /download update|restart to update/i })).toHaveCount(0);
   await expect(page.getByLabel('Year package')).toHaveValue('');
 
   await backupAndRestore.focus();
