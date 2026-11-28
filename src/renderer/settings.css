@@ -34,6 +34,8 @@
 }
 .settings-update-version { margin: 0 0 16px; color: var(--muted); }
 .settings-update-version strong { color: var(--ink); }
+.settings-auto-updates { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; cursor: pointer; }
+.settings-auto-updates input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; }
 .settings-update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .settings-updates progress { display: block; width: 100%; margin-bottom: 14px; accent-color: var(--accent); }
 .settings-update-status { margin: 0; color: var(--muted); }

@@ -19,12 +19,17 @@ export interface UpdateCoordinator {
   initialize(): Promise<void>;
   getState(): UpdateState;
   dismissReadyUpdateNotice(): Promise<Result<UpdateState>>;
+  setAutomaticUpdates(enabled: boolean): Promise<Result<UpdateState>>;
+  startAutomaticUpdates(): void;
+  stopAutomaticUpdates(): void;
   checkForUpdates(): Promise<Result<UpdateState>>;
   downloadUpdate(): Promise<Result<UpdateState>>;
   cancelUpdateDownload(): Promise<Result<UpdateState>>;
   installReadyUpdate(beforeHandoff: () => void): Promise<Result<void>>;
   subscribe(listener: (state: UpdateState) => void): () => void;
 }
+
+export type UpdateClock = Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
 
 interface VerifiedArtifact {
   path: string;
@@ -62,6 +67,8 @@ class ReadyCacheProvider extends Provider<UpdateInfo> {
 function matchingFile(info: UpdateInfo, path: string) {
   return info.files.find(file => basename(decodeURIComponent(new URL(file.url, 'https://updates.invalid/').pathname)) === basename(path));
 }
+
+type UpdateStatus = Omit<UpdateState, 'automaticUpdatesEnabled'>;
 
 function isNewerStable(version: string, currentVersion: string): boolean {
   const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/;
@@ -139,6 +146,7 @@ export function createUpdateCoordinator(
   currentVersion: string,
   available: boolean,
   stateDirectory: string,
+  clock: UpdateClock = globalThis,
   installationPath?: string,
 ): UpdateCoordinator {
   updater.autoDownload = false;
@@ -147,9 +155,11 @@ export function createUpdateCoordinator(
   updater.allowDowngrade = false;
 
   const unavailableMessage = 'Update checks are unavailable in a development build.';
-  let state: UpdateState = available
-    ? { currentVersion, status: 'idle' }
-    : { currentVersion, status: 'unavailable', message: unavailableMessage };
+  let automaticUpdatesEnabled = true;
+  let state: UpdateState = {
+    currentVersion, automaticUpdatesEnabled,
+    ...(available ? { status: 'idle' as const } : { status: 'unavailable' as const, message: unavailableMessage }),
+  };
   let checkPromise: Promise<Result<UpdateState>> | null = null;
   let downloadPromise: Promise<Result<UpdateState>> | null = null;
   let cancellationToken: DownloadCancellationToken | null = null;
@@ -159,12 +169,49 @@ export function createUpdateCoordinator(
   const readyPath = join(stateDirectory, 'ready.json');
   const dismissedVersionsPath = join(stateDirectory, 'notice-dismissals.json');
   let dismissedVersions = readDismissedVersions(dismissedVersionsPath);
+  const preferencesPath = join(stateDirectory, 'preferences.json');
+  let automaticUpdatesStarted = false;
+  let automaticGeneration = 0;
+  let automaticCheckTimer: ReturnType<typeof setTimeout> | null = null;
+  let coordinator: UpdateCoordinator | null = null;
 
-  function publish(next: UpdateState) {
+  function publish(next: UpdateStatus) {
     if (next.status === 'ready' && next.candidateVersion && dismissedVersions.has(next.candidateVersion))
       next = { ...next, noticeDismissed: true };
-    state = next;
-    for (const listener of listeners) listener({ ...next });
+    state = { ...next, automaticUpdatesEnabled };
+    for (const listener of listeners) listener({ ...state });
+  }
+
+  function clearAutomaticCheckTimer() {
+    if (automaticCheckTimer !== null) {
+      clock.clearTimeout(automaticCheckTimer);
+      automaticCheckTimer = null;
+    }
+  }
+
+  function isAutomaticRunCurrent(generation: number) {
+    return automaticUpdatesStarted && automaticUpdatesEnabled && available && generation === automaticGeneration;
+  }
+
+  function scheduleAutomaticCheck(delay: number) {
+    if (!automaticUpdatesStarted || !automaticUpdatesEnabled || !available) return;
+    clearAutomaticCheckTimer();
+    automaticCheckTimer = clock.setTimeout(() => {
+      automaticCheckTimer = null;
+      const generation = automaticGeneration;
+      void runAutomaticCheck(generation);
+    }, delay);
+  }
+
+  async function runAutomaticCheck(generation: number) {
+    if (!isAutomaticRunCurrent(generation) || !coordinator) return;
+    try {
+      const checked = await coordinator.checkForUpdates();
+      if (!isAutomaticRunCurrent(generation)) return;
+      if (checked.ok && checked.value.status === 'available') await coordinator.downloadUpdate();
+    } finally {
+      if (isAutomaticRunCurrent(generation)) scheduleAutomaticCheck(6 * 60 * 60 * 1000);
+    }
   }
 
   function persistDismissedVersions(versions: Set<string>) {
@@ -217,8 +264,18 @@ export function createUpdateCoordinator(
     if (installing) installFailure(failure);
   });
 
-  return {
+  coordinator = {
     async initialize() {
+      try {
+        const contents = await readFile(preferencesPath, 'utf8');
+        const preference = JSON.parse(contents) as { schemaVersion?: unknown; automaticUpdatesEnabled?: unknown };
+        automaticUpdatesEnabled = preference.schemaVersion === 1 && typeof preference.automaticUpdatesEnabled === 'boolean'
+          ? preference.automaticUpdatesEnabled : false;
+        state = { ...state, automaticUpdatesEnabled };
+      } catch (failure) {
+        if ((failure as NodeJS.ErrnoException).code !== 'ENOENT') automaticUpdatesEnabled = false;
+        state = { ...state, automaticUpdatesEnabled };
+      }
       if (!available) return;
       try {
         let contents: string;
@@ -257,6 +314,51 @@ export function createUpdateCoordinator(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    async setAutomaticUpdates(enabled) {
+      if (enabled === automaticUpdatesEnabled) return { ok: true, value: { ...state } };
+      const currentStatus: UpdateStatus = state;
+      if (!enabled) {
+        automaticUpdatesEnabled = false;
+        automaticGeneration++;
+        clearAutomaticCheckTimer();
+        cancellationToken?.cancel();
+        publish(currentStatus);
+      }
+      try {
+        mkdirSync(stateDirectory, { recursive: true });
+        const pendingPath = `${preferencesPath}.pending`;
+        try {
+          writeFileSync(pendingPath, JSON.stringify({ schemaVersion: 1, automaticUpdatesEnabled: enabled }), { mode: 0o600 });
+          renameSync(pendingPath, preferencesPath);
+        } finally {
+          rmSync(pendingPath, { force: true });
+        }
+      } catch (failure) {
+        const error: OperationError = {
+          code: 'UPDATE', message: `Could not save the automatic update preference. ${failure instanceof Error ? failure.message : String(failure)}`,
+        };
+        return { ok: false, error };
+      }
+      if (enabled) {
+        automaticUpdatesEnabled = true;
+        automaticGeneration++;
+        publish(currentStatus);
+        scheduleAutomaticCheck(5_000);
+      }
+      if (!enabled && downloadPromise) await downloadPromise;
+      return { ok: true, value: { ...state } };
+    },
+    startAutomaticUpdates() {
+      if (automaticUpdatesStarted) return;
+      automaticUpdatesStarted = true;
+      scheduleAutomaticCheck(5_000);
+    },
+    stopAutomaticUpdates() {
+      automaticUpdatesStarted = false;
+      automaticGeneration++;
+      clearAutomaticCheckTimer();
+      cancellationToken?.cancel();
+    },
     checkForUpdates() {
       if (installing) return Promise.resolve({ ok: false, error: { code: 'UPDATE', message: 'An explicit update installation is in progress.' } });
       if (!available) {
@@ -274,15 +376,15 @@ export function createUpdateCoordinator(
           const result = await updater.checkForUpdates();
           if (!result) throw new Error('The update provider returned no result.');
           candidate = result.isUpdateAvailable && isNewerStable(result.updateInfo.version, currentVersion) ? result.updateInfo : null;
-          const next: UpdateState = candidate
+          const next: UpdateStatus = candidate
             ? { currentVersion, status: 'available', candidateVersion: result.updateInfo.version }
             : { currentVersion, status: 'no-update' };
           publish(next);
-          return { ok: true, value: next };
+          return { ok: true, value: { ...state } };
         } catch (failure) {
           const message = failure instanceof Error ? failure.message : String(failure);
           const error: OperationError = { code: 'UPDATE', message: message || 'The update check failed. Try again.' };
-          const next: UpdateState = { currentVersion, status: 'error', message: error.message };
+          const next: UpdateStatus = { currentVersion, status: 'error', message: error.message };
           publish(next);
           return { ok: false, error };
         } finally {
@@ -322,9 +424,9 @@ export function createUpdateCoordinator(
           } finally {
             rmSync(pendingPath, { force: true });
           }
-          const next: UpdateState = { currentVersion, status: 'ready', candidateVersion: version };
+          const next: UpdateStatus = { currentVersion, status: 'ready', candidateVersion: version };
           publish(next);
-          return { ok: true, value: next };
+          return { ok: true, value: { ...state } };
         } catch (failure) {
           if (token.cancelled || (failure instanceof Error && failure.name === 'CancellationError')) {
             publish({ currentVersion, status: 'available', candidateVersion: version, message: 'Download cancelled. Choose Download update to try again.' });
@@ -383,4 +485,5 @@ export function createUpdateCoordinator(
       }
     },
   };
+  return coordinator;
 }
