@@ -115,6 +115,92 @@ test('explicit download shows progress and verified readiness without installing
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 });
 
+test('a manually downloaded update shows a quiet notice and Settings badge without interrupting navigation', async () => {
+  await openUpdates('available');
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: 'Update download' })).toHaveAttribute('value', '50');
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Downloading version 0.3.0');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await navigation.getByRole('button', { name: 'All years', exact: true }).click();
+  const notice = page.getByRole('status', { name: 'Update ready notice' });
+  await expect(notice).toHaveCount(0);
+  const yearInput = page.getByLabel('New package year');
+  await yearInput.focus();
+  await expect(notice).toContainText('Version 0.3.0 is ready');
+  await expect(notice.getByRole('button', { name: 'Restart to update', exact: true })).toBeVisible();
+  await expect(yearInput).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(navigation.getByRole('button', { name: 'Settings', exact: true }))
+    .toHaveAttribute('aria-describedby', 'settings-update-ready-description');
+});
+
+test('Restart to update from the quiet notice uses the guarded save path', async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  await createPackage();
+  await page.getByRole('navigation').getByRole('button', { name: 'Self-assessment', exact: true }).click();
+  storageFixture('true');
+  const strengths = page.getByLabel('Strengths');
+  await strengths.fill('Retain these edits after a blocked notice restart');
+  await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
+  await dismissActionFeedback(page);
+
+  const notice = page.getByRole('status', { name: 'Update ready notice' });
+  await notice.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expectActionFeedback(page, 'work could not be saved');
+  await dismissActionFeedback(page);
+  await expect(strengths).toHaveValue('Retain these edits after a blocked notice restart');
+  expect(desktop.windows()).toHaveLength(1);
+  expect(updaterCalls()).not.toContain('install');
+
+  storageFixture('false');
+  await page.getByRole('button', { name: 'Retry save', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+  await notice.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  expect(updaterCalls().filter(type => type === 'install')).toHaveLength(1);
+});
+
+test('dismissing a ready notice survives reopening, preserves Settings access, and allows a later version', async () => {
+  await openUpdates('available');
+  await readyUpdate();
+  const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
+  await navigation.getByRole('button', { name: 'All years', exact: true }).click();
+  const notice = page.getByRole('status', { name: 'Update ready notice' });
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Dismiss update notice', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  const settings = navigation.getByRole('button', { name: 'Settings', exact: true });
+  await expect(settings).toHaveAttribute('aria-describedby', 'settings-update-ready-description');
+  await settings.click();
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toBeVisible();
+
+  expect(await page.evaluate(() => window.swccWindow.close())).toMatchObject({ ok: true });
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  await openUpdates('failure', '0.3.0', true);
+  const reopenedNavigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
+  await reopenedNavigation.getByRole('button', { name: 'All years', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update ready notice' })).toHaveCount(0);
+  const reopenedSettings = reopenedNavigation.getByRole('button', { name: 'Settings', exact: true });
+  await expect(reopenedSettings).toHaveAttribute('aria-describedby', 'settings-update-ready-description');
+  await reopenedSettings.click();
+  await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toBeVisible();
+
+  expect(await page.evaluate(() => window.swccWindow.close())).toMatchObject({ ok: true });
+  await expect.poll(() => desktop.windows().length).toBe(0);
+  rmSync(resolve(root, 'updates/ready.json'), { force: true });
+  await openUpdates('available', '0.4.0', true);
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.4.0 is available');
+  await page.getByRole('button', { name: 'Download update', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.4.0 is ready');
+  const laterNavigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
+  await laterNavigation.getByRole('button', { name: 'All years', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Update ready notice' })).toContainText('Version 0.4.0 is ready');
+});
+
 test('Restart to update explicitly hands a verified update to the installer and closes safely', async () => {
   await openUpdates('available');
   await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
@@ -308,9 +394,17 @@ test('a payload corrupted after readiness cannot be installed or remain installa
   await readyUpdate();
   const ready = JSON.parse(readFileSync(resolve(root, 'updates/ready.json'), 'utf8'));
   writeFileSync(ready.artifacts[0].path, Buffer.alloc(ready.artifacts[0].size, 0));
-  await page.getByRole('button', { name: 'Restart to update', exact: true }).click();
+  const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
+  await navigation.getByRole('button', { name: 'All years', exact: true }).click();
+  const notice = page.getByRole('status', { name: 'Update ready notice' });
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Restart to update', exact: true }).click();
   await expectActionFeedback(page, 'integrity');
   await dismissActionFeedback(page);
+  await expect(notice).toHaveCount(0);
+  await expect(navigation.getByRole('button', { name: 'Settings', exact: true }))
+    .not.toHaveAttribute('aria-describedby', 'settings-update-ready-description');
+  await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Restart to update', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check for updates', exact: true })).toBeEnabled();
   expect(desktop.windows()).toHaveLength(1);

@@ -1,7 +1,7 @@
 import electronUpdater from 'electron-updater';
 import type { AppUpdater, CancellationToken as DownloadCancellationToken, UpdateInfo } from 'electron-updater';
 import { createHash } from 'node:crypto';
-import { createReadStream, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { access, lstat, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -15,6 +15,7 @@ export type UpdateProvider = Pick<AppUpdater,
 export interface UpdateCoordinator {
   initialize(): Promise<void>;
   getState(): UpdateState;
+  dismissReadyUpdateNotice(): Promise<Result<UpdateState>>;
   checkForUpdates(): Promise<Result<UpdateState>>;
   downloadUpdate(): Promise<Result<UpdateState>>;
   cancelUpdateDownload(): Promise<Result<UpdateState>>;
@@ -45,6 +46,24 @@ function isNewerStable(version: string, currentVersion: string): boolean {
     if (target[index] !== current[index]) return target[index] > current[index];
   }
   return false;
+}
+
+function isStableVersion(version: string): boolean {
+  const parts = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.exec(version)?.slice(1, 4).map(Number);
+  return Boolean(parts && parts.every(Number.isSafeInteger));
+}
+
+function readDismissedVersions(path: string): Set<string> {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    if (!parsed || typeof parsed !== 'object') return new Set();
+    const record = parsed as { schemaVersion?: unknown; versions?: unknown };
+    if (record.schemaVersion !== 1 || !Array.isArray(record.versions)) return new Set();
+    return new Set(record.versions.filter((version): version is string =>
+      typeof version === 'string' && isStableVersion(version)));
+  } catch {
+    return new Set();
+  }
 }
 
 function readReadyUpdate(value: unknown, currentVersion: string): ReadyUpdate {
@@ -105,10 +124,25 @@ export function createUpdateCoordinator(
   let installing = false;
   const listeners = new Set<(state: UpdateState) => void>();
   const readyPath = join(stateDirectory, 'ready.json');
+  const dismissedVersionsPath = join(stateDirectory, 'notice-dismissals.json');
+  let dismissedVersions = readDismissedVersions(dismissedVersionsPath);
 
   function publish(next: UpdateState) {
+    if (next.status === 'ready' && next.candidateVersion && dismissedVersions.has(next.candidateVersion))
+      next = { ...next, noticeDismissed: true };
     state = next;
     for (const listener of listeners) listener({ ...next });
+  }
+
+  function persistDismissedVersions(versions: Set<string>) {
+    mkdirSync(stateDirectory, { recursive: true });
+    const pendingPath = `${dismissedVersionsPath}.pending`;
+    try {
+      writeFileSync(pendingPath, JSON.stringify({ schemaVersion: 1, versions: [...versions].sort() }), { mode: 0o600 });
+      renameSync(pendingPath, dismissedVersionsPath);
+    } finally {
+      rmSync(pendingPath, { force: true });
+    }
   }
 
   updater.on('download-progress', progress => {
@@ -152,6 +186,22 @@ export function createUpdateCoordinator(
       }
     },
     getState: () => ({ ...state }),
+    async dismissReadyUpdateNotice() {
+      if (state.status !== 'ready' || !state.candidateVersion)
+        return { ok: false, error: { code: 'UPDATE', message: 'There is no verified update notice to dismiss.' } };
+      const version = state.candidateVersion;
+      const nextVersions = new Set(dismissedVersions);
+      nextVersions.add(version);
+      try {
+        if (!dismissedVersions.has(version)) persistDismissedVersions(nextVersions);
+        dismissedVersions = nextVersions;
+      } catch (failure) {
+        const detail = failure instanceof Error ? failure.message : String(failure);
+        return { ok: false, error: { code: 'UPDATE', message: `Could not remember that this update notice was dismissed. ${detail}` } };
+      }
+      publish({ ...state, noticeDismissed: true });
+      return { ok: true, value: { ...state } };
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -116,6 +116,7 @@ export function createPrototypeOperations() {
     checkForUpdates: unavailable,
     downloadUpdate: unavailable,
     cancelUpdateDownload: unavailable,
+    dismissUpdateNotice: unavailable,
     onUpdateStateChanged: () => () => {},
     acknowledgeStorage: async () => ok(appState()),
     openYear: async id => { selectedId = id; const pkg = record(id); publish(); return ok(pkg); },

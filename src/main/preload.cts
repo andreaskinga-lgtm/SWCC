@@ -28,6 +28,7 @@ const operations: DesktopOperations = {
   checkForUpdates: () => invoke('swcc:check-for-updates', undefined, 'The desktop connection failed. Restart SWCC before retrying the update check.'),
   downloadUpdate: () => invoke('swcc:download-update', undefined, 'The desktop connection failed. Restart SWCC before retrying the update download.'),
   cancelUpdateDownload: () => invoke('swcc:cancel-update-download', undefined, 'The desktop connection failed. Restart SWCC before retrying cancellation.'),
+  dismissUpdateNotice: () => invoke('swcc:dismiss-update-notice'),
   restartToUpdate: () => invoke('swcc:restart-to-update'),
   openUpdateInstaller: () => invoke('swcc:open-update-installer'),
   onUpdateStateChanged: handler => {

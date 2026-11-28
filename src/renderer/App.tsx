@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { BookOpen, Check, ClipboardList, Home, Layers, Settings as SettingsIcon, Sprout, Network } from 'lucide-react';
-import type { AppState, DesktopOperations, EvidenceAttachment, Result, YearPackage } from '../shared/application.js';
+import type { AppState, DesktopOperations, EvidenceAttachment, Result, UpdateState, YearPackage } from '../shared/application.js';
 import { localDate } from '../shared/application.js';
 import { hasSubstantiveAssessmentContent } from '../shared/assessment.js';
 import { activityDateError } from '../shared/plan.js';
@@ -14,7 +14,7 @@ import { AnnualWorkflowPanel, DeclarationDialog, FormsExportDialog } from './ann
 import { ReviewSession } from './review-session.js';
 import { Review } from './Review.js';
 import { BackupScreen } from './backup-screen.js';
-import { SettingsScreen } from './settings-screen.js';
+import { ReadyUpdateNotice, SettingsScreen } from './settings-screen.js';
 import type { SettingsSection } from './settings-screen.js';
 import type { BackupProgress } from '../shared/backup.js';
 import type { PortfolioProgress } from '../shared/portfolio.js';
@@ -122,9 +122,21 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
   }, [motion.disabled, saveStatus]);
   const [busy, setBusy] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  useEffect(() => operations.onUpdateStateChanged(next => {
-    if (next.failure === 'install') setRestarting(false);
-  }), [operations]);
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = operations.onUpdateStateChanged(next => {
+      if (active) setUpdateState(next);
+      if (next.failure === 'install') setRestarting(false);
+    });
+    void operations.getUpdateState().then(result => {
+      if (active && result.ok) setUpdateState(result.value);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [operations]);
   const [backupRunning, setBackupRunning] = useState(false);
   const [backupProgress, setBackupProgress] = useState<BackupProgress>({
     phase: 'idle', filesCompleted: 0, filesTotal: 0, bytesCompleted: 0, bytesTotal: 0,
@@ -677,6 +689,28 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       showFeedback({ title: 'Portfolio export failed', message, kind: 'error' });
     } finally { setPortfolioRunning(false); setBusy(false); }
   }
+  const readyUpdateVersion = updateState?.status === 'ready' ? updateState.candidateVersion : undefined;
+  const showReadyUpdateNotice = Boolean(readyUpdateVersion)
+    && !(screen === 'settings' && settingsSection === 'updates');
+  function restartFromUpdateNotice() {
+    void operations.restartToUpdate().then(result => {
+      if (!result.ok) showFeedback({
+        title: 'Restart to update was blocked',
+        message: result.error.message,
+        kind: 'error',
+      });
+    });
+  }
+  function dismissUpdateNotice() {
+    void operations.dismissUpdateNotice().then(result => {
+      if (result.ok) setUpdateState(result.value);
+      else showFeedback({
+        title: 'Update notice remains visible',
+        message: result.error.message,
+        kind: 'error',
+      });
+    });
+  }
   return <div className="map-layout" inert={restarting}>
     <aside className="map-rail" aria-label="Portfolio navigation">
       <div className="map-mark">
@@ -695,9 +729,14 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
               setRailMarker(current => current ? { ...current, moving: false } : current);
             }
           }} />}
+        {readyUpdateVersion && <span className="sr-only" id="settings-update-ready-description">
+          A ready update is available in Settings.
+        </span>}
         {destinations.map(({ screen: destination, name, icon: Icon }) => <button type="button" key={destination} data-screen={destination} aria-label={name}
+        aria-describedby={destination === 'settings' && readyUpdateVersion ? 'settings-update-ready-description' : undefined}
         aria-current={screen === destination ? 'page' : undefined} disabled={busy} onClick={() => navigate(destination)}>
         <Icon size={22} aria-hidden="true" /><span>{name}</span>
+        {destination === 'settings' && readyUpdateVersion && <span className="settings-update-badge" aria-hidden="true" />}
       </button>)}</nav>
     </aside>
     <div className="map-workspace"><header className="map-top">
@@ -716,6 +755,11 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
         </span>
       </span>
     </header>
+    {showReadyUpdateNotice && readyUpdateVersion && !updateState?.noticeDismissed && <ReadyUpdateNotice
+      version={readyUpdateVersion}
+      restart={restartFromUpdateNotice}
+      dismiss={dismissUpdateNotice}
+    />}
     <main id="main-content" tabIndex={-1}>
       {state && !state.acknowledgedAt && <section className="storage-note" aria-labelledby="local-storage-title">
         <h2 id="local-storage-title">Your records stay on this device.</h2>

@@ -5,6 +5,23 @@ import './settings.css';
 
 export type SettingsSection = 'updates' | 'backup';
 
+export function ReadyUpdateNotice({ version, restart, dismiss }: {
+  version: string;
+  restart: () => void;
+  dismiss: () => void;
+}) {
+  return <aside className="update-ready-notice" role="status" aria-label="Update ready notice" aria-live="polite">
+    <div>
+      <h2>Update ready</h2>
+      <p>Version {version} is ready to install.</p>
+    </div>
+    <div className="update-ready-notice-actions">
+      <button type="button" onClick={restart}>Restart to update</button>
+      <button type="button" className="text-button" aria-label="Dismiss update notice" onClick={dismiss}>Dismiss</button>
+    </div>
+  </aside>;
+}
+
 function UpdatesPanel({ operations }: { operations: DesktopOperations }) {
   const [state, setState] = useState<UpdateState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

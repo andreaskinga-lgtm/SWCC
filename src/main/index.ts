@@ -264,6 +264,11 @@ if (startupFailure) {
         if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Updates are not ready.' } };
         return updateCoordinator.cancelUpdateDownload();
       });
+      ipcMain.handle('swcc:dismiss-update-notice', event => {
+        if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
+        if (!updateCoordinator) return { ok: false, error: { code: 'UPDATE', message: 'Updates are not ready.' } };
+        return updateCoordinator.dismissReadyUpdateNotice();
+      });
       ipcMain.handle('swcc:restart-to-update', event => {
         if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };
         if (closeCompleting || (closeRequested && closeReason === 'update'))

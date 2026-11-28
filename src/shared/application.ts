@@ -133,6 +133,7 @@ export interface UpdateState {
   currentVersion: string;
   status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'no-update' | 'error' | 'unavailable';
   candidateVersion?: string;
+  noticeDismissed?: boolean;
   progress?: { percent: number; transferred: number; total: number; bytesPerSecond: number };
   failure?: 'check' | 'download' | 'cache' | 'install';
   installerUrl?: string;
@@ -231,6 +232,7 @@ export interface DesktopOperations extends ApplicationOperations {
   checkForUpdates(): Promise<Result<UpdateState>>;
   downloadUpdate(): Promise<Result<UpdateState>>;
   cancelUpdateDownload(): Promise<Result<UpdateState>>;
+  dismissUpdateNotice(): Promise<Result<UpdateState>>;
   restartToUpdate(): Promise<Result<void>>;
   openUpdateInstaller(): Promise<Result<void>>;
   onUpdateStateChanged(handler: (state: UpdateState) => void): () => void;
