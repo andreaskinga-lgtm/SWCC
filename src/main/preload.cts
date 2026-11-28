@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopOperations, Result } from '../shared/application.js';
+import type { WindowOperations, WindowState } from '../shared/window-chrome.js';
 
 async function invoke<T>(channel: string, input?: unknown): Promise<Result<T>> {
   try { return await ipcRenderer.invoke(channel, input) as Result<T>; }
@@ -63,3 +64,17 @@ const operations: DesktopOperations = {
   },
 };
 contextBridge.exposeInMainWorld('swcc', operations);
+
+const windowOperations: WindowOperations = {
+  platform: process.platform,
+  getState: () => invoke('swcc-window:get-state'),
+  minimize: () => invoke('swcc-window:minimize'),
+  toggleMaximize: () => invoke('swcc-window:toggle-maximize'),
+  close: () => invoke('swcc-window:close'),
+  onStateChanged: handler => {
+    const listener = (_event: Electron.IpcRendererEvent, state: WindowState) => handler(state);
+    ipcRenderer.on('swcc-window:state-changed', listener);
+    return () => ipcRenderer.removeListener('swcc-window:state-changed', listener);
+  },
+};
+contextBridge.exposeInMainWorld('swccWindow', windowOperations);

@@ -7,6 +7,7 @@ import { SUPPORTED_EVIDENCE_EXTENSIONS } from './data/evidence.js';
 import { SOURCE_DOCUMENTS } from '../shared/application.js';
 import type { ApplicationOperations, Result } from '../shared/application.js';
 import { storageLayout } from './data/storage.js';
+import { installWindowChrome } from './window-chrome.js';
 
 // This name is an upgrade contract, independent of the npm package/executable.
 const customRoot = app.commandLine.getSwitchValue('user-data-dir');
@@ -122,6 +123,13 @@ if (startupFailure) {
       window = new BrowserWindow({
         title: 'SWCC — My learning portfolio',
         width: 1280, height: 900, minWidth: 520, minHeight: 550,
+        ...(process.platform === 'darwin' ? {
+          titleBarStyle: 'hidden' as const,
+          trafficLightPosition: { x: 12, y: 12 },
+        } : process.platform === 'win32' ? {
+          titleBarStyle: 'hidden' as const,
+          autoHideMenuBar: true,
+        } : {}),
         backgroundColor: '#f2f4eb',
         webPreferences: {
           preload: join(directory, 'preload.cjs'),
@@ -176,9 +184,11 @@ if (startupFailure) {
         'swcc:get-review-document': 'getReviewDocument',
       };
       function trusted(event: Electron.IpcMainInvokeEvent) {
-        return event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame
-          && event.senderFrame.url === trustedURL;
+        return Boolean(window && !window.isDestroyed() && !window.webContents.isDestroyed()
+          && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
+          && event.senderFrame?.url === trustedURL);
       }
+      installWindowChrome(window, trusted, trustedURL);
       for (const [channel, key] of Object.entries(channels)) {
         ipcMain.handle(channel, (event, input: unknown) => {
           if (!trusted(event)) return { ok: false, error: { code: 'IPC', message: 'Request denied: untrusted application content.' } };

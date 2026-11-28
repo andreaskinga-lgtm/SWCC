@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { ActionFeedbackProvider } from './action-feedback.js';
+import { DesktopWindow } from './desktop-window.js';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root')!);
@@ -9,5 +10,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).get('prototype')
     root.render(<FriendlierPrototype />);
   });
 } else {
-  root.render(<ActionFeedbackProvider><App operations={window.swcc} /></ActionFeedbackProvider>);
+  root.render(<ActionFeedbackProvider><DesktopWindow operations={window.swccWindow}>
+    <App operations={window.swcc} />
+  </DesktopWindow></ActionFeedbackProvider>);
 }
