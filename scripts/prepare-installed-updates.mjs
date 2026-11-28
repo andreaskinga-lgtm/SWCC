@@ -115,46 +115,35 @@ app.whenReady().then(() => {
     mac: { ...JSON.parse(readFileSync('package.json', 'utf8')).build.mac, notarize: false, timestamp: 'none' },
     publish: { provider: 'generic', url: `http://127.0.0.1:${port}/`, updaterCacheDirName: `swcc-acceptance-${architecture}` },
   }));
-  await run(resolve('node_modules/.bin/electron-builder'), [
-    '--mac', 'zip', 'dmg', `--${architecture}`, '--publish', 'never', '--config', config,
-  ]);
-  const app = join(output, architecture === 'arm64' ? 'mac-arm64/SWCC.app' : 'mac/SWCC.app');
-  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+  // Both next-version payloads must pin this scenario's storage and HOME, so a
+  // Rosetta-to-ARM64 update does not relaunch into the other scenario's dataset.
+  const payloadArchitectures = version === versions.at(-1) ? ['x64', 'arm64'] : [architecture];
+  for (const payloadArchitecture of payloadArchitectures) {
+    await run(resolve('node_modules/.bin/electron-builder'), [
+      '--mac', 'zip', 'dmg', `--${payloadArchitecture}`, '--publish', 'never', '--config', config,
+    ]);
+    const app = join(output, payloadArchitecture === 'arm64' ? 'mac-arm64/SWCC.app' : 'mac/SWCC.app');
+    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+    if (version === versions.at(-1))
+      copyFileSync(join(output, 'latest-mac.yml'), join(output, `latest-mac-${payloadArchitecture}.yml`));
+  }
 }
 const next = join(directory, 'release-0.2.2');
+await run(process.execPath, [resolve('scripts/release-contract.mjs'), 'assemble', '--directory', next],
+  join(directory, 'source-0.2.2'));
 const manifest = load(readFileSync(join(next, 'latest-mac.yml'), 'utf8'));
-const artifact = join(next, manifest.files[0].url);
-const bytes = readFileSync(artifact);
-if (createHash('sha512').update(bytes).digest('base64') !== manifest.files[0].sha512)
-  throw new Error('Builder payload does not match updater manifest.');
+const artifacts = Object.fromEntries(manifest.files.map(file => {
+  const path = join(next, file.url);
+  if (createHash('sha512').update(readFileSync(path)).digest('base64') !== file.sha512)
+    throw new Error('Builder payload does not match updater manifest.');
+  return [file.url, path];
+}));
+const artifact = join(next, `SWCC-0.2.2-mac-${architecture}.zip`);
 writeFileSync(join(directory, 'fixture.json'), JSON.stringify({
   architecture, versions, bootstrapCommit, port, storage, home, install, bundleId,
   sourceCommit: spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(),
   bootstrap: join(directory, 'release-0.2.0', architecture === 'arm64' ? 'mac-arm64/SWCC.app' : 'mac/SWCC.app'),
   first: join(directory, 'release-0.2.1', architecture === 'arm64' ? 'mac-arm64/SWCC.app' : 'mac/SWCC.app'),
-  next, manifest: dump(manifest), artifact,
+  next, manifest: dump(manifest), artifact, artifacts, assembled: true,
 }, null, 2));
 console.log(`Prepared signed, unnotarized ${architecture} fixtures; no app was launched. ${directory}`);
-const sibling = join(root, architecture === 'arm64' ? 'x64' : 'arm64', 'fixture.json');
-if (existsSync(sibling)) {
-  const feed = join(root, 'assembled-feed');
-  mkdirSync(feed, { recursive: true });
-  for (const arch of ['x64', 'arm64']) {
-    const release = join(root, arch, 'release-0.2.2');
-    copyFileSync(join(release, 'latest-mac.yml'), join(feed, `latest-mac-${arch}.yml`));
-    for (const extension of ['zip', 'dmg'])
-      copyFileSync(join(release, `SWCC-0.2.2-mac-${arch}.${extension}`), join(feed, `SWCC-0.2.2-mac-${arch}.${extension}`));
-  }
-  await run(process.execPath, [resolve('scripts/release-contract.mjs'), 'assemble', '--directory', feed],
-    join(directory, 'source-0.2.2'));
-  for (const arch of ['x64', 'arm64']) {
-    const path = join(root, arch, 'fixture.json');
-    const fixture = JSON.parse(readFileSync(path, 'utf8'));
-    fixture.manifest = readFileSync(join(feed, 'latest-mac.yml'), 'utf8');
-    fixture.assembled = true;
-    writeFileSync(path, JSON.stringify(fixture, null, 2));
-  }
-  console.log('Both architectures now use the existing release-contract assembler output.');
-} else {
-  console.log('Build the other architecture before installed acceptance; a single-architecture feed is not accepted.');
-}

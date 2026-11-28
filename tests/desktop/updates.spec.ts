@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import yauzl from 'yauzl';
 import { closeDesktop, desktopEnvironment } from './environment.js';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
+import { dismissInstalledUpdateNotice } from './installed-update-helpers.js';
+import { isArm64Mac } from '../../src/main/updates.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -312,10 +314,8 @@ test('dismissing a ready notice survives reopening, preserves Settings access, a
   await openUpdates('available');
   await readyUpdate();
   const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
-  await navigation.getByRole('button', { name: 'All years', exact: true }).click();
+  await dismissInstalledUpdateNotice(page);
   const notice = page.getByRole('status', { name: 'Update ready notice' });
-  await expect(notice).toBeVisible();
-  await notice.getByRole('button', { name: 'Dismiss update notice', exact: true }).click();
   await expect(notice).toHaveCount(0);
   const settings = navigation.getByRole('button', { name: 'Settings', exact: true });
   await expect(settings).toHaveAttribute('aria-describedby', 'settings-update-ready-description');
@@ -749,6 +749,27 @@ test('the real macOS updater rejects an upstream checksum mismatch rather than r
   expect(calls.filter(call => /native-|install/.test(call.type))).toEqual([]);
 });
 
+for (const scenario of ['upstream-combined', 'upstream-x64-fallback']) {
+  test(`the real macOS transport downloads the vendor-selected payload from ${scenario}`, async () => {
+    test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+    await openUpdates(scenario);
+    await readyUpdate();
+    const expected = scenario === 'upstream-combined' && isArm64Mac() ? 'arm64' : 'x64';
+    expect(updaterCalls().filter(call => call.type === 'request').map(call => call.path))
+      .toEqual(['/latest-mac.yml', `/SWCC-0.3.0-mac-${expected}.zip`]);
+    expect(updaterCallTypes().filter(type => /native-check|install/.test(type))).toEqual([]);
+  });
+}
+
+test('an upstream-available macOS release without a ZIP is not offered or automatically downloaded', async () => {
+  test.skip(process.platform !== 'darwin', 'Native macOS updater behavior');
+  await openUpdates('upstream-dmg-only', '0.3.0', false, true, true);
+  await advanceUpdaterClock(5_000);
+  await expect(page.getByRole('status', { name: 'Update status' })).toContainText('No newer stable version is available');
+  await expect(page.getByRole('button', { name: 'Download update', exact: true })).toHaveCount(0);
+  expect(updaterCalls().filter(call => call.type === 'request').map(call => call.path)).toEqual(['/latest-mac.yml']);
+});
+
 test('full backup and dataset replacement exclude readiness and preserve the installation preference', async () => {
   await openUpdates('available', '0.3.0', false, true, true);
   const navigation = page.getByRole('complementary', { name: 'Portfolio navigation' }).getByRole('navigation');
@@ -811,7 +832,6 @@ for (const [description, version] of [
   ['a draft release', '0.3.0'],
   ['a prerelease', '0.3.0-beta.1'],
   ['a downgrade', '0.1.0'],
-  ['an incompatible artifact', '0.3.0'],
 ] as const) {
   test(`does not offer ${description}`, async () => {
     await openUpdates('ineligible', version);

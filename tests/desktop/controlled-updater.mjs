@@ -7,15 +7,35 @@ import electron from 'electron';
 import electronUpdater from 'electron-updater';
 import { createServer } from 'node:http';
 import electronTransport from 'electron-updater/out/electronHttpExecutor.js';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 
 const payload = Buffer.from('Controlled updater verified payload\n');
 const sha512 = createHash('sha512').update(payload).digest('base64');
-const artifactName = `SWCC-${process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0'}-${process.platform}-${process.arch}.${process.platform === 'win32' ? 'exe' : 'zip'}`;
+const artifactName = `SWCC-${process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0'}-${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}.${process.platform === 'win32' ? 'exe' : 'zip'}`;
 let releaseSlowCheck;
 
 function record(entry) {
   const log = process.env.SWCC_TEST_UPDATER_LOG;
   if (log) appendFileSync(log, `${JSON.stringify(entry)}\n`);
+}
+
+if (process.platform === 'win32') {
+  const spawn = childProcess.spawn;
+  childProcess.spawn = (command, args, options) => {
+    const ownedArtifact = join(electron.app.getPath('userData'), 'controlled-updater-cache', artifactName);
+    if (command !== ownedArtifact) return spawn(command, args, options);
+    record({ type: 'install' });
+    const child = new childProcess.ChildProcess();
+    child.unref = () => {};
+    process.nextTick(() => {
+      if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'install-permission')
+        child.emit('error', Object.assign(new Error('Cannot update this read-only installation: EACCES.'), { code: 'EACCES' }));
+      else child.emit('spawn');
+    });
+    return child;
+  };
+  syncBuiltinESMExports();
 }
 
 class ControlledUpdater extends EventEmitter {
@@ -114,6 +134,13 @@ class ControlledUpdater extends EventEmitter {
 
 async function realMacUpdater() {
   const root = electron.app.getPath('userData');
+  const scenario = process.env.SWCC_TEST_UPDATER_SCENARIO;
+  const files = scenario === 'upstream-combined'
+    ? ['x64', 'arm64'].map(architecture => ({
+      url: `SWCC-0.3.0-mac-${architecture}.zip`, sha512, size: payload.length,
+    }))
+    : [{ url: scenario === 'upstream-x64-fallback' ? 'SWCC-0.3.0-mac-x64.zip'
+      : scenario === 'upstream-dmg-only' ? 'SWCC-0.3.0-mac-arm64.dmg' : artifactName, sha512, size: payload.length }];
   const configPath = join(root, 'controlled-app-update.yml');
   writeFileSync(configPath, JSON.stringify({ updaterCacheDirName: 'upstream-cache' }));
   const server = createServer((request, response) => {
@@ -126,9 +153,9 @@ async function realMacUpdater() {
     if (path === '/latest-mac.yml') {
       response.end(JSON.stringify({
         version: '0.3.0', releaseDate: '2026-11-28T00:00:00Z',
-        files: [{ url: artifactName, sha512, size: payload.length }],
+        files,
       }));
-    } else if (path === `/${artifactName}`) {
+    } else if (files.some(file => path === `/${file.url}`)) {
       response.setHeader('Content-Length', payload.length);
       response.end(process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-invalid'
         ? Buffer.alloc(payload.length, 0) : payload);

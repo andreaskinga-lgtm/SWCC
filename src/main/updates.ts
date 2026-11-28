@@ -1,6 +1,10 @@
 import electronUpdater from 'electron-updater';
+import electron from 'electron';
 import type { AppUpdater, CancellationToken as DownloadCancellationToken, UpdateInfo } from 'electron-updater';
+import type { WindowsUpdateInfo } from 'builder-util-runtime';
 import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js';
+import providerFiles from 'electron-updater/out/providers/Provider.js';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { access, lstat, readFile } from 'node:fs/promises';
@@ -9,8 +13,47 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OperationError, Result, UpdateState } from '../shared/application.js';
 
-const { CancellationToken, Provider } = electronUpdater;
+const { CancellationToken, Provider, MacUpdater } = electronUpdater;
+const { findFile, getFileList, resolveFiles } = providerFiles;
 const releaseSource = { provider: 'github' as const, owner: 'andreaskinga-lgtm', repo: 'SWCC' };
+
+export function isArm64Mac(): boolean {
+  let translated = false;
+  let armKernel = false;
+  try { translated = execFileSync('sysctl', ['sysctl.proc_translated'], { encoding: 'utf8' }).includes('sysctl.proc_translated: 1'); }
+  catch { /* Intel macOS may not expose the Rosetta key. */ }
+  try { armKernel = execFileSync('uname', ['-a'], { encoding: 'utf8' }).includes('ARM'); }
+  catch { /* The running architecture remains authoritative if probing fails. */ }
+  return process.arch === 'arm64' || translated || armKernel;
+}
+
+class MacFileSelector extends MacUpdater {
+  static select(files: ReturnType<typeof resolveFiles>, arm64: boolean) {
+    const compatible = this.filterFilesForArch(files, arm64);
+    return compatible.length ? findFile(compatible, 'zip', ['pkg', 'dmg']) : null;
+  }
+}
+
+export function selectSupportedUpdateFile(info: UpdateInfo) {
+  const files = resolveFiles(info, new URL('https://updates.invalid/'));
+  let selected: ReturnType<typeof findFile> = null;
+  if (process.platform === 'darwin' && ['x64', 'arm64'].includes(process.arch)) {
+    // Use upstream's architecture preference and file selection, including Rosetta.
+    const compatible = MacFileSelector.select(files, isArm64Mac());
+    selected = compatible?.url.pathname.toLowerCase().endsWith('.zip') ? compatible : null;
+  }
+  if (process.platform === 'win32' && process.arch === 'x64' && !(info as WindowsUpdateInfo).packages) {
+    const compatible = findFile(files, 'exe');
+    // NSIS's selector can fall back to any EXE; this app ships only this x64,
+    // full per-user installer contract (not web installers or other targets).
+    selected = compatible && basename(decodeURIComponent(compatible.url.pathname)) === `SWCC-${info.version}-win-x64.exe`
+      ? compatible : null;
+  }
+  if (selected && (!/^(?:[A-Za-z0-9+/]{86}==|[a-fA-F0-9]{128})$/.test(selected.info.sha512)
+    || (selected.info.size !== undefined && (!Number.isSafeInteger(selected.info.size) || selected.info.size <= 0))))
+    throw new Error('The compatible update payload has invalid integrity metadata. Check for updates and try again.');
+  return selected;
+}
 
 export type UpdateProvider = Pick<AppUpdater,
   'autoDownload' | 'autoInstallOnAppQuit' | 'allowPrerelease' | 'allowDowngrade' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'setFeedURL' | 'on'>;
@@ -65,7 +108,8 @@ class ReadyCacheProvider extends Provider<UpdateInfo> {
 }
 
 function matchingFile(info: UpdateInfo, path: string) {
-  return info.files.find(file => basename(decodeURIComponent(new URL(file.url, 'https://updates.invalid/').pathname)) === basename(path));
+  const selected = selectSupportedUpdateFile(info);
+  return selected && basename(decodeURIComponent(selected.url.pathname)) === basename(path) ? selected.info : undefined;
 }
 
 type UpdateStatus = Omit<UpdateState, 'automaticUpdatesEnabled'>;
@@ -375,7 +419,9 @@ export function createUpdateCoordinator(
         try {
           const result = await updater.checkForUpdates();
           if (!result) throw new Error('The update provider returned no result.');
-          candidate = result.isUpdateAvailable && isNewerStable(result.updateInfo.version, currentVersion) ? result.updateInfo : null;
+          candidate = result.isUpdateAvailable && isNewerStable(result.updateInfo.version, currentVersion)
+            && selectSupportedUpdateFile(result.updateInfo)
+            ? { ...result.updateInfo, files: getFileList(result.updateInfo) } : null;
           const next: UpdateStatus = candidate
             ? { currentVersion, status: 'available', candidateVersion: result.updateInfo.version }
             : { currentVersion, status: 'no-update' };
@@ -476,8 +522,26 @@ export function createUpdateCoordinator(
           throw new Error('This release requires administrator-managed installation. Use its manual installer with your administrator.');
         installing = true;
         publish({ currentVersion, status: 'installing', candidateVersion: ready.version, message: 'Restarting to update…' });
-        beforeHandoff();
-        updater.quitAndInstall(false, true);
+        if (process.platform === 'win32') {
+          // NsisUpdater retries EACCES/UNKNOWN using elevate.exe. Launch only the
+          // upstream-verified per-user installer; do not approve quit on denial.
+          const child = spawn(ready.artifacts[0].path, ['--updated', '--force-run', '/currentuser'], {
+            detached: true, stdio: 'ignore', shell: false,
+          });
+          await new Promise<void>((resolve, reject) => {
+            child.once('error', reject);
+            child.once('spawn', resolve);
+          });
+          child.unref();
+          beforeHandoff();
+          setImmediate(() => {
+            electron.autoUpdater.emit('before-quit-for-update');
+            electron.app.quit();
+          });
+        } else {
+          beforeHandoff();
+          updater.quitAndInstall(false, true);
+        }
         if (!installing) return { ok: false, error: { code: 'UPDATE', message: state.message! } };
         return { ok: true, value: undefined };
       } catch (failure) {

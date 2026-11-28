@@ -2,11 +2,15 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { load } from 'js-yaml';
+import type { UpdateInfo } from 'electron-updater';
+import { isArm64Mac, selectSupportedUpdateFile } from '../../src/main/updates.js';
 import { closeDesktop, desktopEnvironment } from './environment.js';
+import { dismissInstalledUpdateNotice, serveInstalledUpdatePayload } from './installed-update-helpers.js';
 
 interface Fixture {
   architecture: string;
@@ -15,6 +19,7 @@ interface Fixture {
   first: string;
   next: string;
   artifact: string;
+  artifacts: Record<string, string>;
   manifest: string;
   port: number;
   storage: string;
@@ -39,10 +44,22 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
   expect(fixture.next).toBe(join(owned, 'release-0.2.2'));
   expect(fixture.artifact).toBe(join(fixture.next, `SWCC-0.2.2-mac-${fixture.architecture}.zip`));
   expect(fixture.assembled).toBe(true);
+  expect(fixture.artifacts).toEqual({
+    'SWCC-0.2.2-mac-x64.zip': join(fixture.next, 'SWCC-0.2.2-mac-x64.zip'),
+    'SWCC-0.2.2-mac-arm64.zip': join(fixture.next, 'SWCC-0.2.2-mac-arm64.zip'),
+  });
+  const selected = selectSupportedUpdateFile(load(fixture.manifest) as UpdateInfo);
+  expect(selected).toBeTruthy();
+  const selectedName = selected!.url.pathname.slice(1);
+  expect(Object.keys(fixture.artifacts)).toContain(selectedName);
+  const updatedArchitecture = selectedName.endsWith('-arm64.zip') ? 'arm64' : 'x64';
   expect(fixture.port).toBe(fixture.architecture === 'arm64' ? 39871 : 39872);
   expect(fixture.bundleId).toBe('org.swcc.desktop.installed-acceptance');
   const executable = join(fixture.install, 'Contents/MacOS/SWCC');
-  const report: Record<string, unknown> = { platform: process.platform, architecture: fixture.architecture, notarized: false };
+  const report: Record<string, unknown> = {
+    platform: process.platform, architecture: fixture.architecture, updatedArchitecture,
+    rosettaTransition: fixture.architecture === 'x64' && isArm64Mac(), notarized: false,
+  };
   const requests: string[] = [];
   const transport: { mode: 'valid' | 'network-error' | 'invalid' | 'slow' } = { mode: 'valid' };
   let desktop: ElectronApplication | undefined;
@@ -60,7 +77,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
   function installedVersion() {
     return command('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', join(fixture.install, 'Contents/Info.plist')]);
   }
-  async function launch(path = executable) {
+  async function launch(path = executable, expectedArchitecture = fixture.architecture) {
     desktop = await electron.launch({
       executablePath: path, args: [`--user-data-dir=${fixture.storage}`],
       env: desktopEnvironment({ HOME: fixture.home }),
@@ -72,7 +89,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     }));
     expect(identity.storage).toBe(fixture.storage);
     expect(identity.packaged).toBe(true);
-    expect(identity.architecture).toBe(fixture.architecture);
+    expect(identity.architecture).toBe(expectedArchitecture);
     expect(identity.name).toBe('SWCC');
     expect(command('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier',
       join(path, '../../Info.plist')])).toBe(fixture.bundleId);
@@ -160,13 +177,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
         response.writeHead(503).end('Controlled main-process transport failure');
       } else if (path === '/latest-mac.yml') {
         response.writeHead(200, { 'Content-Type': 'text/yaml' }).end(fixture.manifest);
-      } else if (path === `/${fixture.artifact.split('/').at(-1)}`) {
-        if (transport.mode === 'invalid') response.end('Not the signed ZIP in the manifest');
-        else if (transport.mode === 'slow') {
-          response.writeHead(200, { 'Content-Length': readFileSync(fixture.artifact).length });
-          response.write(readFileSync(fixture.artifact).subarray(0, 1024));
-        } else createReadStream(fixture.artifact).pipe(response);
-      } else response.writeHead(404).end();
+      } else if (!serveInstalledUpdatePayload(fixture, path, transport.mode, response)) response.writeHead(404).end();
     });
     server.listen(fixture.port, '127.0.0.1');
     await once(server, 'listening');
@@ -189,10 +200,9 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     transport.mode = 'valid';
     await page.getByText('Automatically check for and download updates', { exact: true }).click();
     await expect(page.getByRole('status', { name: 'Update status' })).toContainText('Version 0.2.2 is ready', { timeout: 30_000 });
-    expect(requests).toContain(`/${fixture.artifact.split('/').at(-1)}`);
+    expect(requests).toContain(`/${selectedName}`);
     await page.getByText('Automatically check for and download updates', { exact: true }).click();
-    await page.getByRole('status', { name: 'Update ready notice' })
-      .getByRole('button', { name: 'Dismiss update notice', exact: true }).click();
+    await dismissInstalledUpdateNotice(page);
     const downloads = requests.length;
     await ordinaryExit();
     expect(installedVersion()).toBe('0.2.1');
@@ -251,7 +261,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     process.kill(marker.pid, 'SIGTERM');
     await new Promise(resolveWait => setTimeout(resolveWait, 1500));
     command('/usr/bin/codesign', ['--verify', '--deep', '--strict', fixture.install]);
-    const updated = await launch();
+    const updated = await launch(executable, updatedArchitecture);
     expect(updated.version).toBe('0.2.2');
     expect(await dataset()).toEqual(before);
     const files = before.years.flatMap(year => year.files);
