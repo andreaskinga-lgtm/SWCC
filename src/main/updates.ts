@@ -1,16 +1,19 @@
 import electronUpdater from 'electron-updater';
 import type { AppUpdater, CancellationToken as DownloadCancellationToken, UpdateInfo } from 'electron-updater';
+import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js';
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { access, lstat, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { OperationError, Result, UpdateState } from '../shared/application.js';
 
-const { CancellationToken } = electronUpdater;
+const { CancellationToken, Provider } = electronUpdater;
+const releaseSource = { provider: 'github' as const, owner: 'andreaskinga-lgtm', repo: 'SWCC' };
 
 export type UpdateProvider = Pick<AppUpdater,
-  'autoDownload' | 'autoInstallOnAppQuit' | 'allowPrerelease' | 'allowDowngrade' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'on'>;
+  'autoDownload' | 'autoInstallOnAppQuit' | 'allowPrerelease' | 'allowDowngrade' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'setFeedURL' | 'on'>;
 
 export interface UpdateCoordinator {
   initialize(): Promise<void>;
@@ -29,11 +32,34 @@ interface VerifiedArtifact {
 }
 
 interface ReadyUpdate {
-  schemaVersion: 1;
+  schemaVersion: 2;
   version: string;
   platform: string;
   arch: string;
   artifacts: VerifiedArtifact[];
+  updateInfo: UpdateInfo;
+}
+
+class ReadyCacheProvider extends Provider<UpdateInfo> {
+  private readonly ready: ReadyUpdate;
+
+  constructor(options: Record<string, unknown>, _updater: AppUpdater, runtime: ProviderRuntimeOptions) {
+    super(runtime);
+    this.ready = options.ready as ReadyUpdate;
+  }
+
+  async getLatestVersion() {
+    return this.ready.updateInfo;
+  }
+
+  resolveFiles() {
+    const artifact = this.ready.artifacts[0];
+    return [{ url: pathToFileURL(artifact.path), info: matchingFile(this.ready.updateInfo, artifact.path)! }];
+  }
+}
+
+function matchingFile(info: UpdateInfo, path: string) {
+  return info.files.find(file => basename(decodeURIComponent(new URL(file.url, 'https://updates.invalid/').pathname)) === basename(path));
 }
 
 function isNewerStable(version: string, currentVersion: string): boolean {
@@ -50,13 +76,20 @@ function isNewerStable(version: string, currentVersion: string): boolean {
 function readReadyUpdate(value: unknown, currentVersion: string): ReadyUpdate {
   if (!value || typeof value !== 'object') throw new Error('The cached update record is invalid.');
   const record = value as Partial<ReadyUpdate>;
-  if (record.schemaVersion !== 1 || typeof record.version !== 'string'
+  if (record.schemaVersion !== 2 || typeof record.version !== 'string'
     || !isNewerStable(record.version, currentVersion)
     || record.platform !== process.platform || record.arch !== process.arch
     || !Array.isArray(record.artifacts) || record.artifacts.length !== 1
     || !record.artifacts.every(artifact => artifact && typeof artifact.path === 'string'
-      && typeof artifact.sha512 === 'string' && Number.isSafeInteger(artifact.size) && artifact.size > 0))
+      && typeof artifact.sha512 === 'string' && Number.isSafeInteger(artifact.size) && artifact.size > 0)
+    || !record.updateInfo || record.updateInfo.version !== record.version
+    || !Array.isArray(record.updateInfo.files)
+    || !record.updateInfo.files.every(file => file && typeof file.url === 'string' && typeof file.sha512 === 'string'))
     throw new Error('The cached update is invalid or incompatible with this app.');
+  const artifact = record.artifacts[0];
+  const file = matchingFile(record.updateInfo, artifact.path);
+  if (!file || file.sha512 !== artifact.sha512 || file.size !== artifact.size)
+    throw new Error('The cached update has no matching verified release metadata. Check for updates and download again.');
   return record as ReadyUpdate;
 }
 
@@ -75,7 +108,7 @@ async function verifyArtifact(artifact: VerifiedArtifact): Promise<void> {
 async function verifyDownload(paths: string[], info: UpdateInfo): Promise<VerifiedArtifact[]> {
   if (paths.length !== 1) throw new Error('The update download did not produce a complete supported artifact. Try again.');
   const path = paths[0];
-  const file = info.files.find(file => basename(decodeURIComponent(new URL(file.url, 'https://updates.invalid/').pathname)) === basename(path));
+  const file = matchingFile(info, path);
   if (!file || !file.sha512) throw new Error('The downloaded artifact has no matching integrity metadata. Check for updates and try again.');
   const artifact = { path, sha512: file.sha512, size: file.size ?? (await lstat(path)).size };
   await verifyArtifact(artifact);
@@ -109,6 +142,23 @@ export function createUpdateCoordinator(
   function publish(next: UpdateState) {
     state = next;
     for (const listener of listeners) listener({ ...next });
+  }
+
+  async function prepareReadyCache(ready: ReadyUpdate) {
+    // The public cache path still performs upstream integrity checks. A file URI
+    // makes a cache miss fail locally rather than turning readiness into traffic.
+    updater.setFeedURL({ provider: 'custom', updateProvider: ReadyCacheProvider, ready });
+    try {
+      const result = await updater.checkForUpdates();
+      if (!result?.isUpdateAvailable || result.updateInfo.version !== ready.version)
+        throw new Error('The cached release cannot be installed by this app. Check for updates and download again.');
+      const artifacts = await verifyDownload(await updater.downloadUpdate(), ready.updateInfo);
+      if (artifacts[0].path !== ready.artifacts[0].path || artifacts[0].sha512 !== ready.artifacts[0].sha512)
+        throw new Error('The updater cache no longer matches the verified download. Check for updates and download again.');
+      candidate = ready.updateInfo;
+    } finally {
+      updater.setFeedURL(releaseSource);
+    }
   }
 
   updater.on('download-progress', progress => {
@@ -145,6 +195,7 @@ export function createUpdateCoordinator(
         }
         const ready = readReadyUpdate(JSON.parse(contents) as unknown, currentVersion);
         for (const artifact of ready.artifacts) await verifyArtifact(artifact);
+        await prepareReadyCache(ready);
         publish({ currentVersion, status: 'ready', candidateVersion: ready.version });
       } catch (failure) {
         publish({ currentVersion, status: 'error', failure: 'cache',
@@ -208,7 +259,11 @@ export function createUpdateCoordinator(
           if (token.cancelled) throw new Error('Download cancelled.');
           const artifacts = await verifyDownload(files, updateInfo);
           if (token.cancelled) throw new Error('Download cancelled.');
-          const ready: ReadyUpdate = { schemaVersion: 1, version, platform: process.platform, arch: process.arch, artifacts };
+          const updateMetadata: UpdateInfo = { ...updateInfo, files: updateInfo.files.map(file => {
+            const artifact = artifacts.find(artifact => basename(artifact.path) === basename(decodeURIComponent(new URL(file.url, 'https://updates.invalid/').pathname)));
+            return artifact ? { ...file, size: artifact.size } : file;
+          }) };
+          const ready: ReadyUpdate = { schemaVersion: 2, version, platform: process.platform, arch: process.arch, artifacts, updateInfo: updateMetadata };
           mkdirSync(stateDirectory, { recursive: true });
           const pendingPath = `${readyPath}.pending`;
           try {
@@ -263,17 +318,7 @@ export function createUpdateCoordinator(
             throw new Error('This installed copy or its containing application folder is read-only or not writable by your account.');
           }
         }
-        // On an ordinary launch, only the readiness record is loaded. Re-arm the
-        // provider through its public cache-aware API only after explicit consent.
-        if (!candidate) {
-          const result = await updater.checkForUpdates();
-          if (!result?.isUpdateAvailable || result.updateInfo.version !== ready.version)
-            throw new Error('The matching release is unavailable. Try again or install that release manually.');
-          const artifacts = await verifyDownload(await updater.downloadUpdate(), result.updateInfo);
-          if (artifacts[0].sha512 !== ready.artifacts[0].sha512)
-            throw new Error('The matching release artifact changed. Check for updates and download again.');
-          candidate = result.updateInfo;
-        }
+        if (!candidate) await prepareReadyCache(ready);
         const files = candidate?.files as (UpdateInfo['files'][number] & { isAdminRightsRequired?: boolean })[] | undefined;
         if (files?.some(file => file.isAdminRightsRequired))
           throw new Error('This release requires administrator-managed installation. Use its manual installer with your administrator.');
