@@ -121,7 +121,7 @@ export interface AppState {
 }
 export interface OperationError {
   code: 'VALIDATION' | 'DUPLICATE_YEAR' | 'NOT_FOUND' | 'CONFLICT' | 'STORAGE' | 'IPC' | 'BROWSER' | 'INACTIVE' | 'CONFIRMATION_REQUIRED'
-    | 'UNSUPPORTED_FILE' | 'FILE_TOO_LARGE' | 'UNREADABLE' | 'EVIDENCE' | 'OPEN' | 'NOT_READY' | 'EXPORT' | 'OVERFLOW' | 'BUSY';
+    | 'UNSUPPORTED_FILE' | 'FILE_TOO_LARGE' | 'UNREADABLE' | 'EVIDENCE' | 'OPEN' | 'NOT_READY' | 'EXPORT' | 'OVERFLOW' | 'BUSY' | 'UPDATE';
   message: string;
   existingPackageId?: string;
   committed?: boolean;
@@ -129,6 +129,14 @@ export interface OperationError {
   missing?: string[];
 }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: OperationError };
+export interface UpdateState {
+  currentVersion: string;
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'no-update' | 'error' | 'unavailable';
+  candidateVersion?: string;
+  progress?: { percent: number; transferred: number; total: number; bytesPerSecond: number };
+  failure?: 'check' | 'download' | 'cache';
+  message?: string;
+}
 export interface SaveDraft {
   packageId: string;
   expectedRevision: number;
@@ -218,6 +226,11 @@ export interface ApplicationOperations extends ReviewOperations {
   acknowledgeStorage(): Promise<Result<AppState>>;
 }
 export interface DesktopOperations extends ApplicationOperations {
+  getUpdateState(): Promise<Result<UpdateState>>;
+  checkForUpdates(): Promise<Result<UpdateState>>;
+  downloadUpdate(): Promise<Result<UpdateState>>;
+  cancelUpdateDownload(): Promise<Result<UpdateState>>;
+  onUpdateStateChanged(handler: (state: UpdateState) => void): () => void;
   getReaderActive(): Promise<Result<boolean>>;
   onReaderActiveChanged(handler: (active: boolean) => void): () => void;
   onCloseRequested(handler: () => void): () => void;

@@ -1,0 +1,130 @@
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import electron from 'electron';
+import electronUpdater from 'electron-updater';
+import { createServer } from 'node:http';
+import electronTransport from 'electron-updater/out/electronHttpExecutor.js';
+
+const payload = Buffer.from('Controlled updater verified payload\n');
+const sha512 = createHash('sha512').update(payload).digest('base64');
+const artifactName = `SWCC-${process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0'}-${process.platform}-${process.arch}.${process.platform === 'win32' ? 'exe' : 'zip'}`;
+
+function record(entry) {
+  const log = process.env.SWCC_TEST_UPDATER_LOG;
+  if (log) appendFileSync(log, `${JSON.stringify(entry)}\n`);
+}
+
+class ControlledUpdater extends EventEmitter {
+  autoDownload = true;
+  autoInstallOnAppQuit = true;
+  allowPrerelease = true;
+  allowDowngrade = true;
+  downloads = 0;
+
+  async checkForUpdates() {
+    record({
+      type: 'check',
+      autoDownload: this.autoDownload,
+      autoInstallOnAppQuit: this.autoInstallOnAppQuit,
+      allowPrerelease: this.allowPrerelease,
+      allowDowngrade: this.allowDowngrade,
+    });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'failure') {
+      throw new Error('The controlled release service failed.');
+    }
+
+    const version = process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0';
+    const updateInfo = {
+      version, files: [{ url: artifactName, sha512, size: payload.length }],
+      releaseDate: new Date().toISOString(),
+    };
+    const isUpdateAvailable = ['available', 'invalid', 'cancelled-late', 'interrupted'].includes(process.env.SWCC_TEST_UPDATER_SCENARIO);
+    this.emit(isUpdateAvailable ? 'update-available' : 'update-not-available', updateInfo);
+    return { isUpdateAvailable, updateInfo };
+  }
+
+  async downloadUpdate(cancellationToken) {
+    this.downloads++;
+    record({ type: 'download', autoInstallOnAppQuit: this.autoInstallOnAppQuit });
+    cancellationToken?.onCancel(() => record({ type: 'cancel' }));
+    this.emit('download-progress', {
+      percent: 50, transferred: payload.length / 2, total: payload.length, bytesPerSecond: 100,
+    });
+    await new Promise(resolve => setTimeout(resolve, 700));
+    const directory = join(electron.app.getPath('userData'), 'controlled-updater-cache');
+    mkdirSync(directory, { recursive: true });
+    const file = join(directory, artifactName);
+    writeFileSync(file, process.env.SWCC_TEST_UPDATER_SCENARIO === 'invalid' && this.downloads === 1
+      ? Buffer.from('Invalid downloaded payload\n') : payload);
+    this.emit('update-downloaded', {
+      version: process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0', downloadedFile: file,
+    });
+    if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'interrupted' && this.downloads === 1) {
+      writeFileSync(file, 'Partial');
+      const error = new Error('The controlled download was interrupted.');
+      this.emit('error', error);
+      throw error;
+    }
+    return [file];
+  }
+
+  quitAndInstall() {
+    record({ type: 'install' });
+  }
+}
+
+async function realMacUpdater() {
+  const root = electron.app.getPath('userData');
+  const configPath = join(root, 'controlled-app-update.yml');
+  writeFileSync(configPath, JSON.stringify({ updaterCacheDirName: 'upstream-cache' }));
+  const server = createServer((request, response) => {
+    const path = new URL(request.url, 'http://127.0.0.1').pathname;
+    record({ type: 'request', path });
+    if (path === '/latest-mac.yml') {
+      response.end(JSON.stringify({
+        version: '0.3.0', releaseDate: '2026-11-28T00:00:00Z',
+        files: [{ url: artifactName, sha512, size: payload.length }],
+      }));
+    } else if (path === `/${artifactName}`) {
+      response.setHeader('Content-Length', payload.length);
+      response.end(process.env.SWCC_TEST_UPDATER_SCENARIO === 'upstream-invalid'
+        ? Buffer.alloc(payload.length, 0) : payload);
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  electron.app.on('quit', () => server.close());
+  const nativeUpdater = electron.autoUpdater;
+  const setFeedURL = nativeUpdater.setFeedURL.bind(nativeUpdater);
+  nativeUpdater.setFeedURL = options => {
+    record({ type: 'native-feed' });
+    setFeedURL(options);
+  };
+  nativeUpdater.checkForUpdates = () => {
+    record({ type: 'native-check' });
+    throw new Error('An ordinary download must not stage a native install.');
+  };
+  nativeUpdater.quitAndInstall = () => {
+    record({ type: 'native-install' });
+    throw new Error('No installation was requested.');
+  };
+  const updater = new electronUpdater.MacUpdater(undefined, {
+    version: electron.app.getVersion(), name: 'SWCC', isPackaged: true,
+    appUpdateConfigPath: configPath, userDataPath: root, baseCachePath: root,
+    whenReady: () => electron.app.whenReady(),
+    quit: () => electron.app.quit(), relaunch: () => electron.app.relaunch(),
+    onQuit: handler => electron.app.once('quit', (_event, exitCode) => handler(exitCode)),
+  });
+  // Constructor injection isolates upstream files; use its real Electron transport.
+  updater.httpExecutor = new electronTransport.ElectronHttpExecutor();
+  updater.disableDifferentialDownload = true;
+  updater.setFeedURL({ provider: 'generic', url: `http://127.0.0.1:${server.address().port}` });
+  return updater;
+}
+
+export const autoUpdater = process.env.SWCC_TEST_UPDATER_SCENARIO?.startsWith('upstream')
+  ? await realMacUpdater() : new ControlledUpdater();

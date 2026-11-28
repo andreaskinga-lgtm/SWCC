@@ -5,7 +5,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { desktopEnvironment } from './environment.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 
 declare global {
   interface Window {
@@ -52,7 +52,7 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 

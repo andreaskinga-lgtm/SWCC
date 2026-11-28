@@ -1,0 +1,39 @@
+.settings-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid #d7deca;
+}
+.settings-navigation button {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  white-space: nowrap;
+}
+.settings-navigation button:hover:not(:disabled) {
+  background: #f7f9f2;
+  color: var(--accent);
+  filter: none;
+}
+.settings-navigation button[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  background: var(--leaf);
+  color: var(--accent);
+}
+.settings-content { min-width: 0; }
+.settings-content > h2 { margin-bottom: 20px; }
+.settings-updates {
+  max-width: 58ch;
+}
+.settings-update-version { margin: 0 0 16px; color: var(--muted); }
+.settings-update-version strong { color: var(--ink); }
+.settings-update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.settings-updates progress { display: block; width: 100%; margin-bottom: 14px; accent-color: var(--accent); }
+.settings-update-status { margin: 0; color: var(--muted); }

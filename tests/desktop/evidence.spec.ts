@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync, w
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
+import { closeDesktop } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -44,7 +45,7 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 

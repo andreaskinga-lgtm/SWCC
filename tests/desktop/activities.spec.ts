@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
+import { closeDesktop } from './environment.js';
 
 const electronExecutable = createRequire(import.meta.url)('electron') as string;
 let desktop: ElectronApplication;
@@ -30,7 +31,7 @@ test.beforeEach(async () => {
 });
 test.afterEach(async () => {
   if (writesFailing) failWrites(false);
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 function failWrites(enabled: boolean) {
@@ -321,7 +322,7 @@ test('a missing Completed date stays pending without a write error and protects 
   await navigate('Year overview');
   await expect(page.getByRole('heading', { name: 'Development plan', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export Forms PDF' })).toHaveCount(0);
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expect(page.getByRole('heading', { name: 'Development plan', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create full backup' })).toHaveCount(0);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());

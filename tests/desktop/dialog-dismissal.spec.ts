@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { desktopEnvironment } from './environment.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 import { expectActionFeedback } from './feedback-helpers.js';
 
 const electronExecutable = createRequire(import.meta.url)('electron') as string;
@@ -31,7 +31,7 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
-import { desktopEnvironment } from './environment.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -31,11 +31,19 @@ test.beforeEach(async () => {
   await launch();
 });
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
   rmSync(output, { recursive: true, force: true });
 });
 async function navigate(name: string) {
+  if (name === 'Backup and restore') {
+    const settings = page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true });
+    await settings.click();
+    await expect(settings).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Backup & Restore', exact: true }).click();
+    return;
+  }
   await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
 }
 async function saveDialog(cancelled = false) {
@@ -138,7 +146,7 @@ test('a failed draft flush keeps text visible and blocks backup; cancelling the 
   await navigate('Self-assessment');
   storageFailure('true');
   await page.getByLabel('Strengths').fill('Keep these unsaved strengths');
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expectActionFeedback(page, 'disk full');
   await dismissActionFeedback(page);
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
@@ -197,18 +205,26 @@ test('failed real reader writes block backup navigation until retained review pr
   await page.getByLabel('New package year').fill('2024');
   await page.getByLabel('New package year').press('Enter');
   await navigate('Review');
-  storageFailure('review-fail');
   await desktop.evaluate(({ app, BrowserWindow }) => {
     app.focus({ steal: true });
     BrowserWindow.getAllWindows()[0].focus();
   });
+  await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
+  await expect.poll(async () => page.evaluate(async () => {
+    const state = await window.swcc.getState();
+    if (!state.ok || !state.value.selectedPackage) throw new Error('No saved package');
+    const review = await window.swcc.getReview(state.value.selectedPackage.id);
+    if (!review.ok) throw new Error(review.error.message);
+    return review.value.visitedPages;
+  })).toContain(1);
+  storageFailure('review-fail');
   await page.getByLabel('Physical PDF page', { exact: true }).fill('2');
   await page.getByLabel('Physical PDF page', { exact: true }).press('Enter');
   await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 2', exact: true })).toBeVisible();
   await expectActionFeedback(page, 'disk full');
   await dismissActionFeedback(page);
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
-  await navigate('Backup and restore');
+  await navigate('Settings');
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('2');
   await expect(page.getByRole('button', { name: 'Create full backup' })).toHaveCount(0);
   storageFailure('review-repair');
@@ -224,4 +240,28 @@ test('failed real reader writes block backup navigation until retained review pr
   });
   if (!review.ok) throw new Error(review.error.message);
   expect(review.value.visitedPages).toContain(2);
+});
+
+test('test cleanup closes a reader with retained disk-full writes within two seconds', async () => {
+  await page.getByRole('button', { name: 'I understand' }).click();
+  await page.getByLabel('New package year').fill('2024');
+  await page.getByLabel('New package year').press('Enter');
+  await navigate('Review');
+  await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
+  storageFailure('review-fail');
+  await desktop.evaluate(({ app, BrowserWindow }) => {
+    app.focus({ steal: true });
+    BrowserWindow.getAllWindows()[0].focus();
+  });
+  await page.getByLabel('Physical PDF page', { exact: true }).fill('2');
+  await page.getByLabel('Physical PDF page', { exact: true }).press('Enter');
+  await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
+  const process = desktop.process();
+  const closing = closeDesktop(desktop);
+  try {
+    await expect.poll(() => process.exitCode !== null || process.signalCode !== null, { timeout: 2000 }).toBe(true);
+  } finally {
+    if (process.exitCode === null && process.signalCode === null) process.kill('SIGKILL');
+    await closing;
+  }
 });
