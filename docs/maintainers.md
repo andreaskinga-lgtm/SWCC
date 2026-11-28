@@ -118,6 +118,8 @@ Installed copies are checked for writable application/parent locations before ha
 
 The release-contract validator and packaged smoke tests verify metadata and app packaging, not installed version-to-version upgrades. Real installed acceptance on Windows x64, macOS x64, and macOS arm64 remains deferred to ticket 08; do not report those upgrades as passed until tested on the supported systems.
 
+See [isolated installed-update acceptance](installed-updates.md) for the bounded, opt-in owned macOS installation harness, signing prerequisites, cleanup, and outstanding Windows/notarized acceptance. The current host's local signing attempts timed out; no installed platform upgrade is certified.
+
 ## Storage and upgrades
 
 Normal storage is **always** `<Electron appData>/SWCC`, independent of npm package names, app version, architecture, or executable location:
