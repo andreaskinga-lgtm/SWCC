@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import yauzl from 'yauzl';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
-import { desktopEnvironment } from './environment.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -32,7 +32,7 @@ test.afterEach(async () => {
     const release = (globalThis as typeof globalThis & { releasePortfolioDialog?: () => void }).releasePortfolioDialog;
     release?.();
   }).catch(() => {});
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 async function destination(path: string | null) {

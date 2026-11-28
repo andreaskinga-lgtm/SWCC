@@ -3,6 +3,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { closeDesktop } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -21,7 +22,7 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -50,6 +51,7 @@ async function gapAfter(content: Locator, action: Locator) {
 }
 
 test('the empty-goals overview action is clearly separated and opens self-assessment', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await createYear();
 
   const action = page.getByRole('button', { name: 'Write your self assessment', exact: true });
@@ -97,6 +99,7 @@ test('the empty-goals overview action is clearly separated and opens self-assess
 });
 
 test('the development-plan overview action matches self-assessment spacing with empty and existing activities', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await createYear();
   async function expectMatchingSpacing() {
     const assessmentAction = page.getByRole('button', { name: 'Write your self assessment', exact: true });

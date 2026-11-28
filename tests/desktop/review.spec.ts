@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
-import { desktopEnvironment } from './environment.js';
+import { closeDesktop, desktopEnvironment } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -53,7 +53,7 @@ test.beforeEach(async () => {
   await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
 });
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
   expect(assetErrors).toEqual([]);
 });

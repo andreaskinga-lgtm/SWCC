@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
+import { closeDesktop } from './environment.js';
 
 let desktop: ElectronApplication;
 let page: Page;
@@ -29,7 +30,7 @@ test.beforeEach(async () => {
   await page.getByLabel('New package year').press('Enter');
 });
 test.afterEach(async () => {
-  await desktop?.close();
+  if (desktop) await closeDesktop(desktop);
   rmSync(root, { recursive: true, force: true });
 });
 async function navigate(name: string) {
