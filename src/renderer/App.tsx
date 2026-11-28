@@ -729,14 +729,14 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
               setRailMarker(current => current ? { ...current, moving: false } : current);
             }
           }} />}
-        {readyUpdateVersion && <span className="sr-only" id="settings-update-ready-description">
-          A ready update is available in Settings.
-        </span>}
         {destinations.map(({ screen: destination, name, icon: Icon }) => <button type="button" key={destination} data-screen={destination} aria-label={name}
         aria-describedby={destination === 'settings' && readyUpdateVersion ? 'settings-update-ready-description' : undefined}
         aria-current={screen === destination ? 'page' : undefined} disabled={busy} onClick={() => navigate(destination)}>
         <Icon size={22} aria-hidden="true" /><span>{name}</span>
-        {destination === 'settings' && readyUpdateVersion && <span className="settings-update-badge" aria-hidden="true" />}
+        {destination === 'settings' && readyUpdateVersion && <>
+          <span className="sr-only" id="settings-update-ready-description">A ready update is available in Settings.</span>
+          <span className="settings-update-badge" aria-hidden="true" />
+        </>}
       </button>)}</nav>
     </aside>
     <div className="map-workspace"><header className="map-top">
