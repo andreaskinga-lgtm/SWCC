@@ -66,19 +66,28 @@ jobs:
             runner: macos-15
             command: npm run package:mac -- --arm64 --publish never --config.forceCodeSigning=true
             executable: release/mac-arm64/SWCC.app/Contents/MacOS/SWCC
-            installer: release/*-mac-arm64.dmg
+            artifactPath: |
+              release/*-mac-arm64.*
+              release/*.blockmap
+              release/latest-mac-arm64.yml
           - platform: mac
             arch: x64
             runner: macos-15-intel
             command: npm run package:mac -- --x64 --publish never --config.forceCodeSigning=true
             executable: release/mac/SWCC.app/Contents/MacOS/SWCC
-            installer: release/*-mac-x64.dmg
+            artifactPath: |
+              release/*-mac-x64.*
+              release/*.blockmap
+              release/latest-mac-x64.yml
           - platform: win
             arch: x64
             runner: windows-2022
             command: npm run package:win -- --publish never
             executable: release/win-unpacked/SWCC.exe
-            installer: release/*-win-x64.exe
+            artifactPath: |
+              release/*-win-x64.exe
+              release/*.blockmap
+              release/latest.yml
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -88,7 +97,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - name: Package installer
+      - name: Package installer and updater assets
         env:
           CSC_LINK: ${{ matrix.platform == 'mac' && secrets.CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.CSC_KEY_PASSWORD || '' }}
@@ -106,6 +115,20 @@ jobs:
           NODE
           fi
           ${{ matrix.command }}
+      - name: Verify generated update metadata and payloads
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCHITECTURE: ${{ matrix.arch }}
+        run: |
+          node scripts/release-contract.mjs validate \
+            --platform "$PLATFORM" \
+            --architecture "$ARCHITECTURE" \
+            --version "$RELEASE_VERSION" \
+            --directory release
+      - name: Preserve architecture-specific macOS metadata
+        if: matrix.platform == 'mac'
+        run: mv release/latest-mac.yml "release/latest-mac-${{ matrix.arch }}.yml"
       - name: Verify Developer ID signature and stapled notarization
         if: matrix.platform == 'mac'
         env:
@@ -126,11 +149,11 @@ jobs:
             tests/desktop/backup.spec.ts \
             --forbid-only \
             --grep 'keyboard creation, duplicate recovery|local real PDF display|classic scrollbars|C dashboard export|C backup screen'
-      - name: Upload installer
+      - name: Upload installer and updater assets
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: installer-${{ matrix.platform }}-${{ matrix.arch }}
-          path: ${{ matrix.installer }}
+          path: ${{ matrix.artifactPath }}
           if-no-files-found: error
           retention-days: 14
       - name: Upload failure diagnostics
@@ -142,10 +165,44 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  assemble:
+    name: Assemble and verify release assets
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: installers
+      - name: Assemble and verify the combined update feeds
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node scripts/release-contract.mjs assemble --version "$RELEASE_VERSION" --directory installers
+          node scripts/release-contract.mjs validate-release --version "$RELEASE_VERSION" --directory installers
+          (cd installers && sha256sum *.dmg *.exe > SHA256SUMS.txt)
+      - name: Upload the assembled release assets
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-assets
+          path: installers/*
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Create draft GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [verify, build]
+    needs: [verify, assemble]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -153,10 +210,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          pattern: installer-*
-          merge-multiple: true
+          name: release-assets
           path: installers
-      - name: Verify downloads and generate checksums
+      - name: Verify assembled downloads and checksums
         run: |
           shopt -s nullglob
           files=(installers/*.dmg installers/*.exe)
@@ -164,8 +220,17 @@ jobs:
             echo "::error::Expected two macOS DMGs and one Windows installer."
             exit 1
           fi
+          if [[ ! -f installers/latest.yml || ! -f installers/latest-mac.yml ]]; then
+            echo "::error::The assembled Windows and macOS updater manifests are required."
+            exit 1
+          fi
+          mac_zips=(installers/*-mac-x64.zip installers/*-mac-arm64.zip)
+          if [[ ${#mac_zips[@]} -ne 2 ]]; then
+            echo "::error::Expected one updater ZIP for each macOS architecture."
+            exit 1
+          fi
           cd installers
-          sha256sum *.dmg *.exe > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
       - name: Create draft with all downloads
         env:
           GH_TOKEN: ${{ github.token }}
@@ -176,8 +241,9 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             flags+=(--prerelease)
           fi
+          assets=(installers/*)
           gh release create "$GITHUB_REF_NAME" \
-            installers/*.dmg installers/*.exe installers/SHA256SUMS.txt \
+            "${assets[@]}" \
             --verify-tag --draft --title "SWCC $VERSION" --generate-notes \
-            --notes "Choose mac-arm64 for Apple Silicon, mac-x64 for Intel Macs (macOS 14+), or win-x64 for Windows 11. macOS apps are Developer ID signed and Apple-notarized: open the DMG and drag SWCC to Applications. Windows uses an unsigned per-user installer; SmartScreen may warn or managed policy may block it. Only override warnings for a trusted download, and never disable system protections globally. Back up existing SWCC data before upgrading. SHA256SUMS.txt lists download checksums." \
+            --notes "Choose mac-arm64 for Apple Silicon, mac-x64 for Intel Macs (macOS 14+), or win-x64 for Windows 11. macOS DMGs are Developer ID signed and Apple-notarized: open the DMG and drag SWCC to Applications. Windows uses an unsigned per-user installer; SmartScreen may warn or managed policy may block it. Only override warnings for a trusted download, and never disable system protections globally. Install this first updater-enabled release manually; later published stable releases can be acquired in-app. If an in-app update is blocked by installation permissions or a read-only volume, use the matching manual installer. Update ZIPs, blockmaps, and latest*.yml files are updater assets; keep them attached. Back up existing SWCC data before upgrading. SHA256SUMS.txt lists checksums for the three manual installers." \
             "${flags[@]}"
