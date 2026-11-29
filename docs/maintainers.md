@@ -161,6 +161,19 @@ See [isolated installed-update acceptance](installed-updates.md) for the bounded
 
 ## Storage and upgrades
 
+### 0.4.0 application-icon rollout
+
+Version 0.4.0 introduces the sidebar sprout as the native macOS and Windows
+application icon. The maintainer requested this minor release for the existing
+beta-tester rollout. Application identity, installation scope and stored data are
+unchanged; published 0.3.0 clients can acquire this version through the updater.
+
+Production installed-upgrade and existing/customized-launcher acceptance remains
+pending; see [application-icon acceptance](installed-updates.md#application-icon-upgrade-acceptance)
+for the target matrix, development evidence and known baseline reader-layout
+failure. Successful release builds do not close these acceptance gaps. Create a
+full backup before upgrading.
+
 ### 0.3.0 beta-tester rollout
 
 Version 0.3.0 introduces automatic updates, Settings and the updated desktop top bar. The maintainer approved publishing this beta-tester rollout before all installed acceptance targets are available. Release builds and the isolated locally signed ARM64 update passed; remaining native Intel/Windows, production installed-upgrade and guard/restore acceptance stays open in ticket 08.
