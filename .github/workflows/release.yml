@@ -162,7 +162,9 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: diagnostics-${{ matrix.platform }}-${{ matrix.arch }}
-          path: test-results/
+          path: |
+            test-results/
+            release/win-unpacked/SWCC.exe
           if-no-files-found: ignore
           retention-days: 7
 

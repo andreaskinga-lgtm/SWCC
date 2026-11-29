@@ -2,7 +2,7 @@ import type { ElectronApplication } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 
 export async function nativeApplicationIcon(desktop: ElectronApplication | undefined, path: string): Promise<{
-  png: string; sizes: { size: number; olive: number; white: number }[];
+  png: string; sizes: { size: number; olive: number; white: number; png: string }[];
 }> {
   if (process.platform === 'darwin') {
     // Electron 38's getFileIcon crashes on this macOS host; use NSWorkspace directly.
@@ -26,7 +26,9 @@ export async function nativeApplicationIcon(desktop: ElectronApplication | undef
           if (color.alphaComponent * 255 > 240 && red > 55 && red < 125 && green > red + 8 && green < 145 && blue < red - 20) olive++;
           if (color.alphaComponent * 255 > 240 && red > 190 && green > 190 && blue > 190 && Math.max(red, green, blue) - Math.min(red, green, blue) < 30) white++;
         }
-        return { size, olive: olive / (width * height), white: white / (width * height) };
+        const smallPng = pixels.representationUsingTypeProperties($.NSPNGFileType, $());
+        return { size, olive: olive / (width * height), white: white / (width * height),
+          png: ObjC.unwrap(smallPng.base64EncodedStringWithOptions(0)) };
       });
       JSON.stringify({ png: ObjC.unwrap(png.base64EncodedStringWithOptions(0)), sizes });
     `], { encoding: 'utf8', timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
@@ -39,7 +41,8 @@ export async function nativeApplicationIcon(desktop: ElectronApplication | undef
     const image = await app.getFileIcon(path, { size: 'large' });
     if (image.isEmpty()) throw new Error('The OS returned an empty application icon.');
     const sizes = [16, 32].map(size => {
-      const pixels = image.resize({ width: size, height: size }).toBitmap();
+      const scaled = image.resize({ width: size, height: size });
+      const pixels = scaled.toBitmap();
       let olive = 0;
       let white = 0;
       for (let offset = 0; offset < pixels.length; offset += 4) {
@@ -47,7 +50,8 @@ export async function nativeApplicationIcon(desktop: ElectronApplication | undef
         if (alpha > 240 && Math.abs(red - 82) < 12 && Math.abs(green - 99) < 12 && Math.abs(blue - 50) < 12) olive++;
         if (alpha > 240 && red > 235 && green > 235 && blue > 235) white++;
       }
-      return { size, olive: olive / (pixels.length / 4), white: white / (pixels.length / 4) };
+      return { size, olive: olive / (pixels.length / 4), white: white / (pixels.length / 4),
+        png: scaled.toPNG().toString('base64') };
     });
     return { png: image.toPNG().toString('base64'), sizes };
   }, path);
