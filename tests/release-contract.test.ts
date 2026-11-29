@@ -129,6 +129,39 @@ function runContract(...args: string[]) {
   });
 }
 
+test.skipIf(process.platform !== 'darwin')('native ICNS small representations render the sprout rather than corrupt pixels', () => {
+  const iconset = join(fixtureDirectory(), 'small.iconset');
+  const conversion = spawnSync('/usr/bin/iconutil', ['-c', 'iconset', resolve('build/icons/app.icns'), '-o', iconset], {
+    encoding: 'utf8', timeout: 15_000,
+  });
+  if (conversion.error) throw conversion.error;
+  expect(conversion.status, conversion.stderr).toBe(0);
+  const result = spawnSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
+    ObjC.import('AppKit');
+    const measurements = [16, 32].map(size => {
+      const path = ${JSON.stringify(iconset)} + '/icon_' + size + 'x' + size + '.png';
+      const pixels = $.NSBitmapImageRep.imageRepWithContentsOfFile($(path));
+      const width = Number(pixels.pixelsWide), height = Number(pixels.pixelsHigh);
+      let olive = 0, white = 0;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const color = pixels.colorAtXY(x, y).colorUsingColorSpace($.NSColorSpace.deviceRGBColorSpace);
+        const red = color.redComponent * 255, green = color.greenComponent * 255, blue = color.blueComponent * 255;
+        if (color.alphaComponent > 240 / 255 && red > 55 && red < 125 && green > red + 8 && green < 145 && blue < red - 20) olive++;
+        if (color.alphaComponent > 240 / 255 && red > 190 && green > 190 && blue > 190 && Math.max(red, green, blue) - Math.min(red, green, blue) < 30) white++;
+      }
+      return { size, olive: olive / (width * height), white: white / (width * height) };
+    });
+    JSON.stringify(measurements);
+  `], { encoding: 'utf8', timeout: 15_000 });
+  if (result.error) throw result.error;
+  expect(result.status, result.stderr).toBe(0);
+  const measurements: { size: number; olive: number; white: number }[] = JSON.parse(result.stdout);
+  for (const { size, olive, white } of measurements) {
+    expect(olive, `${size}px native ICNS olive background`).toBeGreaterThan(0.35);
+    expect(white, `${size}px native ICNS white sprout`).toBeGreaterThan(0.025);
+  }
+});
+
 test('Windows update metadata verifies the NSIS payload, size, checksum, and blockmap', () => {
   const directory = createWindowsFixture();
   const result = runContract('validate', '--platform', 'win', '--architecture', 'x64', '--version', version, '--directory', directory);

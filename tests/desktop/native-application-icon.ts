@@ -1,9 +1,8 @@
-import type { ElectronApplication } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 
-export async function nativeApplicationIcon(desktop: ElectronApplication | undefined, path: string): Promise<{
+export function nativeApplicationIcon(path: string): {
   png: string; sizes: { size: number; olive: number; white: number; png: string }[];
-}> {
+} {
   if (process.platform === 'darwin') {
     // Electron 38's getFileIcon crashes on this macOS host; use NSWorkspace directly.
     const result = spawnSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
@@ -36,23 +35,41 @@ export async function nativeApplicationIcon(desktop: ElectronApplication | undef
     if (result.status !== 0) throw new Error(`Native application icon lookup failed: ${result.stderr}`);
     return JSON.parse(result.stdout);
   }
-  if (!desktop) throw new Error('Windows native icon lookup requires a running Electron observer.');
-  return desktop.evaluate(async ({ app }, path) => {
-    const image = await app.getFileIcon(path, { size: 'large' });
-    if (image.isEmpty()) throw new Error('The OS returned an empty application icon.');
-    const sizes = [16, 32].map(size => {
-      const scaled = image.resize({ width: size, height: size });
-      const pixels = scaled.toBitmap();
-      let olive = 0;
-      let white = 0;
-      for (let offset = 0; offset < pixels.length; offset += 4) {
-        const [blue, green, red, alpha] = pixels.subarray(offset, offset + 4);
-        if (alpha > 240 && Math.abs(red - 82) < 12 && Math.abs(green - 99) < 12 && Math.abs(blue - 50) < 12) olive++;
-        if (alpha > 240 && red > 235 && green > 235 && blue > 235) white++;
-      }
-      return { size, olive: olive / (pixels.length / 4), white: white / (pixels.length / 4),
-        png: scaled.toPNG().toString('base64') };
-    });
-    return { png: image.toPNG().toString('base64'), sizes };
-  }, path);
+  if (process.platform !== 'win32') throw new Error('Native application icon lookup supports only macOS and Windows.');
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Drawing
+    function ConvertTo-Png([Drawing.Bitmap]$image) {
+      $stream = New-Object IO.MemoryStream
+      try {
+        $image.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        [Convert]::ToBase64String($stream.ToArray())
+      } finally { $stream.Dispose() }
+    }
+    $icon = [Drawing.Icon]::ExtractAssociatedIcon($env:SWCC_NATIVE_ICON_PATH)
+    if (-not $icon) { throw 'Windows shell returned no executable icon.' }
+    $bitmap = $icon.ToBitmap()
+    try {
+      $sizes = @(16, 32 | ForEach-Object {
+        $size = $_
+        $scaled = [Drawing.Bitmap]::new($bitmap, $size, $size)
+        try {
+          $olive = 0; $white = 0
+          for ($y = 0; $y -lt $size; $y++) { for ($x = 0; $x -lt $size; $x++) {
+            $color = $scaled.GetPixel($x, $y)
+            if ($color.A -gt 240 -and [Math]::Abs($color.R - 82) -lt 12 -and [Math]::Abs($color.G - 99) -lt 12 -and [Math]::Abs($color.B - 50) -lt 12) { $olive++ }
+            if ($color.A -gt 240 -and $color.R -gt 235 -and $color.G -gt 235 -and $color.B -gt 235) { $white++ }
+          } }
+          @{ size = $size; olive = $olive / ($size * $size); white = $white / ($size * $size); png = (ConvertTo-Png $scaled) }
+        } finally { $scaled.Dispose() }
+      })
+      @{ png = (ConvertTo-Png $bitmap); sizes = $sizes } | ConvertTo-Json -Depth 4 -Compress
+    } finally { $bitmap.Dispose(); $icon.Dispose() }
+  `], {
+    encoding: 'utf8', timeout: 15_000, maxBuffer: 4 * 1024 * 1024,
+    env: { ...process.env, SWCC_NATIVE_ICON_PATH: path },
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Native application icon lookup failed: ${result.stderr}`);
+  return JSON.parse(result.stdout);
 }

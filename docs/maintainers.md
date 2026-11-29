@@ -64,9 +64,12 @@ native ICNS (16–1024px), ICO (16–256px, including common Windows scaling siz
 SVG sources and 1024px previews. macOS uses an inset rounded tile; Windows uses a
 larger rounded tile. Both retain the same centered artwork and stroke proportions.
 
-Run `npm run icons` after restoring the locked dependencies to regenerate all assets
-from the actual `lucide-react` Sprout component. The generator uses Electron's
-canvas renderer; no third-party conversion service or added dependency is needed.
+Run `npm run icons` on macOS after restoring the locked dependencies to regenerate
+all assets from the actual `lucide-react` Sprout component. The generator uses
+Electron's canvas renderer and Apple's built-in `iconutil` for ICNS encoding;
+no third-party conversion service or added dependency is needed. Native ICNS
+conversion keeps the small 16px/32px representations in Apple's ARGB format,
+not PNG data in incompatible `icp4`/`icp5` chunks.
 Review both previews and small native representations before committing regenerated
 assets. The bundled Lucide license is retained with the assets and distributed in
 the application's `licenses/lucide-icons.txt` resource.
@@ -83,8 +86,13 @@ rule changes. The development Electron host is not rebranded.
 Release smoke checks resolve the packaged icon through the OS icon service and
 attach an image, including small-size color/legibility guards. These are supplemental
 checks, **not proof that existing cached launchers refresh**. macOS 26 adds its own
-lighting to legacy icons. Native observations use `NSWorkspace` on macOS because
-Electron 38's `getFileIcon` crashed on the development host.
+lighting to legacy icons. Native observations use `NSWorkspace` on macOS and
+Windows shell extraction through .NET `Icon.ExtractAssociatedIcon`, matching the
+installed Windows inspection script. Electron 38's `getFileIcon` crashed on the
+development macOS host and returned a generic executable icon on Windows CI even
+when independent native extraction verified the embedded sprout. Smoke traces
+include the actual small-size PNGs and color measurements; Windows failure
+diagnostics also retain the packaged executable.
 
 See [installed icon acceptance](installed-updates.md#application-icon-upgrade-acceptance)
 for the production-target matrix, custom-shortcut case and outstanding acceptance.
@@ -173,6 +181,14 @@ pending; see [application-icon acceptance](installed-updates.md#application-icon
 for the target matrix, development evidence and known baseline reader-layout
 failure. Successful release builds do not close these acceptance gaps. Create a
 full backup before upgrading.
+
+The 0.4.0 tag build was not published: native icon smoke checks found corrupt
+small macOS representations and an Electron Windows lookup returning a generic
+icon despite correct executable resources. Version 0.4.1 corrects the ICNS
+encoding with Apple's native converter and uses independent Windows shell
+extraction. The small-icon regression reproduces the original macOS failure
+before the correction; color/legibility thresholds remain unchanged. The
+failed 0.4.0 tag is retained unchanged.
 
 ### 0.3.0 beta-tester rollout
 

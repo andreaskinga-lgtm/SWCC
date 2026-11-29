@@ -131,7 +131,7 @@ for (const route of ['builtin', 'manual'] as const) {
       });
     }
     async function observeIcon(phase: string, branded: boolean) {
-      const icon = await nativeApplicationIcon(desktop, fixture.install);
+      const icon = nativeApplicationIcon(fixture.install);
       await testInfo.attach(`native-icon-${phase}`, { body: Buffer.from(icon.png, 'base64'), contentType: 'image/png' });
       report[`icon-${phase}`] = icon.sizes;
       for (const size of icon.sizes) {

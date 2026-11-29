@@ -3,12 +3,15 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Sprout } from 'lucide-react';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const output = join(root, 'build/icons');
+
+if (process.platform !== 'darwin') throw new Error('Application icon generation requires macOS iconutil.');
 
 if (!process.versions.electron) {
   const environment = { ...process.env };
@@ -43,23 +46,25 @@ if (!process.versions.electron) {
       })()`);
         return Buffer.from(png, 'base64');
       };
-      const macChunks = [];
-      for (const [size, type] of [
-        [16, 'icp4'], [32, 'icp5'], [64, 'icp6'], [128, 'ic07'], [256, 'ic08'], [512, 'ic09'], [1024, 'ic10'],
-        [32, 'ic11'], [64, 'ic12'], [256, 'ic13'], [512, 'ic14'],
-      ]) {
-        const png = await render(sources.mac, size);
-        const header = Buffer.alloc(8);
-        header.write(type);
-        header.writeUInt32BE(png.length + 8, 4);
-        macChunks.push(header, png);
-        if (size === 1024) writeFileSync(join(output, 'app-mac.png'), png);
+      const temporary = mkdtempSync(join(tmpdir(), 'swcc-app-icon-'));
+      try {
+        const iconset = join(temporary, 'SWCC.iconset');
+        mkdirSync(iconset);
+        for (const size of [16, 32, 128, 256, 512]) {
+          for (const scale of [1, 2]) {
+            const png = await render(sources.mac, size * scale);
+            writeFileSync(join(iconset, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`), png);
+            if (size * scale === 1024) writeFileSync(join(output, 'app-mac.png'), png);
+          }
+        }
+        const result = spawnSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', join(output, 'app.icns')], {
+          encoding: 'utf8', timeout: 15_000,
+        });
+        if (result.error) throw result.error;
+        if (result.status !== 0) throw new Error(`Native ICNS conversion failed: ${result.stderr}`);
+      } finally {
+        rmSync(temporary, { recursive: true });
       }
-      const icns = Buffer.concat(macChunks);
-      const header = Buffer.alloc(8);
-      header.write('icns');
-      header.writeUInt32BE(icns.length + 8, 4);
-      writeFileSync(join(output, 'app.icns'), Buffer.concat([header, icns]));
 
       const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
       const directory = Buffer.alloc(6 + sizes.length * 16);
