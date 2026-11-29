@@ -169,9 +169,9 @@ See [isolated installed-update acceptance](installed-updates.md) for the bounded
 
 ## Storage and upgrades
 
-### 0.4.0 application-icon rollout
+### 0.4.1 application-icon rollout
 
-Version 0.4.0 introduces the sidebar sprout as the native macOS and Windows
+Version 0.4.1 introduces the sidebar sprout as the native macOS and Windows
 application icon. The maintainer requested this minor release for the existing
 beta-tester rollout. Application identity, installation scope and stored data are
 unchanged; published 0.3.0 clients can acquire this version through the updater.
@@ -189,6 +189,13 @@ encoding with Apple's native converter and uses independent Windows shell
 extraction. The small-icon regression reproduces the original macOS failure
 before the correction; color/legibility thresholds remain unchanged. The
 failed 0.4.0 tag is retained unchanged.
+
+Corrected non-publishing workflow `46322012703` passed Windows x64, Intel macOS
+and Apple Silicon packaging, all six packaged smoke tests per target (including
+both small icon sizes), macOS Developer ID signature/notarization checks and
+release asset assembly. Local focused tests, updater desktop regressions,
+typecheck, lint and build also passed. This verifies the release-build correction,
+not the outstanding installed-upgrade or existing-launcher acceptance.
 
 ### 0.3.0 beta-tester rollout
 
