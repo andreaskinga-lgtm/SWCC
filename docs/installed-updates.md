@@ -35,7 +35,9 @@ Generated projects contain local dependency-tree copies so npm can enumerate tra
 
 ### What the scenario measures
 
-The opt-in test creates two years and managed evidence in the no-updater application, manually replaces that owned installation with the first updater build, and requests a real native version-to-version update. It checks the installed bundle version before/after ordinary exits and after explicit consent, running version/architecture/storage, preserved records/selection, original evidence bytes after deleting their source, native post-install launch and code-signature verification.
+The opt-in test creates two years and managed evidence in the no-updater application, manually replaces that owned installation with the first updater build, and exercises two independently initialized routes to the next version: a real native update after explicit consent, and manual in-place bundle replacement after ordinary exit. It checks the installed bundle version before/after ordinary exits, running version/architecture/storage, preserved records/selection, original evidence bytes after deleting their source, native post-install launch on the built-in route and code-signature verification.
+
+Regenerate fixtures after the application-icon change. Bootstrap and first-version fixtures deliberately retain Electron's old default icon; only the next version receives the sprout. Each route observes the prior and upgraded application's icon through `NSWorkspace`, attaches native PNGs and verifies small-size olive/white rendering. These observations do not inspect Dock pins or prove their cached appearance refreshed. The manual route retains the selected installer architecture; the built-in route leaves architecture selection to the upstream updater.
 
 It also exercises main-process HTTP failures, invalid payloads, cancellation, manual check-only behavior, automatic discovery/download, retained readiness/opt-out/dismissal across reopening, and refusal to update a genuinely read-only mounted DMG with matching manual-install guidance. Dismissal navigates from Settings Updates to All years, dismisses the notice there (it is intentionally hidden in Updates), then returns to Settings. The existing deterministic dismissal test exercises this exact shared path. Evidence is attached as `installed-evidence` in the Playwright result. A missing fixture skips the test; **a skip is not installed acceptance**.
 
@@ -44,6 +46,90 @@ Shared `closeDesktop` is teardown only. The test cleans its owned running instal
 ```sh
 rm -rf .work/installed-updates
 ```
+
+## Application-icon upgrade acceptance
+
+The icon feature is **not accepted** until every production scenario below passes.
+Use actual previous-release artifacts with `org.swcc.desktop` and a genuinely newer
+release built from this change. Do not publish a release solely to run these checks.
+Historical-source fixtures, local signing, package smoke checks, and translated x64
+runs are development evidence only.
+
+| Supported target | Fresh install | Built-in update from updater-enabled release | Manual in-place upgrade |
+| --- | --- | --- | --- |
+| macOS 14+ Apple Silicon | Pending | Pending | Pending |
+| macOS 14+ native Intel | Pending | Pending | Pending |
+| Windows 11 x64 | Pending | Pending | Pending |
+
+### Native checklist (each target and route)
+
+1. Use a disposable OS account or isolated machine with owned application data.
+   Record OS version, native/running architecture, prior/new versions, artifact
+   hashes, signing/notarization status, application identity, installer scope,
+   installation path and upgrade route. Never replace a shared/live SWCC install.
+2. For an upgrade, install and launch the **prior release first**, confirm its old
+   Electron icon, create two years plus managed evidence, then remove the evidence's
+   original source. Retain the selected year and record evidence contents. Keep
+   automatic-update preferences and usual startup acknowledgement behavior.
+3. Before upgrading, retain/create the default macOS Dock item or Windows taskbar
+   pin. Retain the Windows Start-menu entry and default desktop link if present.
+   Also retain a separately customized shortcut (on macOS, a custom-icon Finder
+   alias; on Windows, a copied SWCC shortcut with an explicitly chosen nondefault
+   icon). Capture baseline screenshots, target locations and custom-icon choices.
+4. Built-in route: use Settings' normal check/download and explicit **Restart to
+   update** sequence. Manual route: close normally, then replace the same macOS
+   app via the signed/notarized DMG, or run the newer per-user Windows NSIS installer
+   over the existing installation. Cover manual upgrading from a no-updater prior
+   release as well. Do not clear caches, reboot, repin, recreate links, or reinstall
+   as a remediation step.
+5. After ordinary relaunch, capture the installed application's visible icon in
+   Finder/system app launcher or Explorer/Start, the running Dock/taskbar icon,
+   and the **same pre-existing** Dock/taskbar pin and desktop/Start-menu links.
+   Verify each launcher opens the one upgraded installation and displays its new
+   version. Record any duplicate app/group. Check both small and high-density
+   representations; the centered white sprout must remain recognizable.
+6. Confirm the deliberate custom icon is unchanged, and saved years, selection,
+   records and exact managed evidence bytes survive. Confirm startup, consent,
+   backup/restore behavior and document associations are unchanged.
+7. Attach before/after OS screenshots and native observations with explicit
+   pass/fail/unavailable for every surface. Any stale default icon after normal
+   update/relaunch is a **failed scenario**, even if the embedded resource is right.
+   Investigate that exact scenario; do not resolve this feature on package evidence.
+
+For a fresh install, use clean owned storage and capture the installed/default
+launcher/running icons before any older version or custom icon is introduced.
+
+### Windows evidence capture
+
+Windows coverage is at the same installed OS seam, with the checklist above
+providing the visible assertions. The read-only
+[inspection script](../scripts/inspect-windows-icon-upgrade.ps1) snapshots installed
+version, installation path, default/pinned/custom shortcut targets, icon choices
+and AUMIDs, and saves the OS-extracted executable icon. It never writes shortcuts,
+recreates pins, installs anything, or touches icon caches.
+
+In the isolated Windows 11 x64 account, after preparing the prior install/pin/custom
+shortcut, run (replace example paths/versions with the owned real installation):
+
+```powershell
+.\scripts\inspect-windows-icon-upgrade.ps1 -Phase before -Route manual `
+  -InstallationPath 'C:\Users\Test\AppData\Local\Programs\swcc-desktop' `
+  -ExpectedVersion '0.3.0' -OutputDirectory '.work\icon-manual' `
+  -CustomShortcutPath 'C:\Users\Test\Desktop\Custom SWCC.lnk' -IsolatedTestAccount
+# Perform the ordinary in-place upgrade, then relaunch from each EXISTING launcher.
+.\scripts\inspect-windows-icon-upgrade.ps1 -Phase after -Route manual `
+  -InstallationPath 'C:\Users\Test\AppData\Local\Programs\swcc-desktop' `
+  -ExpectedVersion '<new release version>' -OutputDirectory '.work\icon-manual' `
+  -CustomShortcutPath 'C:\Users\Test\Desktop\Custom SWCC.lnk' -IsolatedTestAccount
+```
+
+Repeat from a clean prior installation using `-Route builtin` and a separate
+output directory. For fresh installs use `-Phase fresh -Route fresh`; no prior pin
+or customized shortcut is required. The after snapshot refuses a changed install
+path, non-newer version, lost launcher or changed shortcut target/arguments/icon/AUMID.
+The script does **not** establish cached icon refresh or dataset preservation:
+attach screenshots and complete those checklist assertions. Its Windows execution
+remains unverified until a Windows target is available.
 
 ## Unmet platform acceptance
 

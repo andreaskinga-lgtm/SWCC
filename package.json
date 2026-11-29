@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "prototype": "node scripts/prototype.mjs",
+    "icons": "node scripts/generate-app-icons.mjs",
     "start": "electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
     "lint": "eslint src tests scripts *.ts *.mjs",
@@ -80,12 +81,17 @@
       {
         "from": "resources/fonts",
         "to": "fonts"
+      },
+      {
+        "from": "build/icons/LICENSE",
+        "to": "licenses/lucide-icons.txt"
       }
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*"
     ],
     "mac": {
+      "icon": "build/icons/app.icns",
       "target": "dmg",
       "category": "public.app-category.productivity",
       "minimumSystemVersion": "14.0",
@@ -95,10 +101,18 @@
       "notarize": true
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icons/app.ico",
+      "extraResources": [
+        {
+          "from": "build/icons/app.ico",
+          "to": "app-icon.ico"
+        }
+      ]
     },
     "nsis": {
-      "perMachine": false
+      "perMachine": false,
+      "include": "build/installer.nsh"
     }
   }
 }

@@ -56,6 +56,39 @@ Windows appearance was preferred over native caption-button styling. Windows-spe
 Snap Layouts hover behavior remains an installed-Windows acceptance check, not a
 guarantee established by macOS tests.
 
+## Application icon
+
+SWCC ships the sidebar's Lucide Sprout, white on `#526332`; the sidebar and document
+icons are unchanged. Committed assets in [build/icons](../build/icons/) include
+native ICNS (16–1024px), ICO (16–256px, including common Windows scaling sizes),
+SVG sources and 1024px previews. macOS uses an inset rounded tile; Windows uses a
+larger rounded tile. Both retain the same centered artwork and stroke proportions.
+
+Run `npm run icons` after restoring the locked dependencies to regenerate all assets
+from the actual `lucide-react` Sprout component. The generator uses Electron's
+canvas renderer; no third-party conversion service or added dependency is needed.
+Review both previews and small native representations before committing regenerated
+assets. The bundled Lucide license is retained with the assets and distributed in
+the application's `licenses/lucide-icons.txt` resource.
+
+The macOS bundle icon is included in DMG and ZIP builds. Windows embeds its ICO
+in the executable/NSIS installer and bundles it for the running window. Packaged
+Windows windows use the existing installer AUMID `org.swcc.desktop`. NSIS retains
+its existing `KeepShortcuts` upgrade behavior; a small include sends targeted
+`SHCNE_UPDATEITEM` notifications for the replaced executable and existing default
+Start-menu/desktop links without editing their icon choices or taskbar pins.
+No application ID, installer scope, data path, signing policy or update-consent
+rule changes. The development Electron host is not rebranded.
+
+Release smoke checks resolve the packaged icon through the OS icon service and
+attach an image, including small-size color/legibility guards. These are supplemental
+checks, **not proof that existing cached launchers refresh**. macOS 26 adds its own
+lighting to legacy icons. Native observations use `NSWorkspace` on macOS because
+Electron 38's `getFileIcon` crashed on the development host.
+
+See [installed icon acceptance](installed-updates.md#application-icon-upgrade-acceptance)
+for the production-target matrix, custom-shortcut case and outstanding acceptance.
+
 ## Publishing releases
 
 Commit and push `.github/workflows/release.yml` and the packaging changes to `main` first. GitHub Actions must be enabled in the repository's **Settings → Actions → General**. Only the release job uses GitHub's automatic token with `contents: write`; no personal access token is needed by the workflow.

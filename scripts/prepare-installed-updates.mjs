@@ -105,7 +105,7 @@ app.whenReady().then(() => {
 `);
   const output = join(directory, `release-${version}`);
   const config = join(directory, `builder-${version}.json`);
-  writeFileSync(config, JSON.stringify({
+  const builder = {
     ...JSON.parse(readFileSync('package.json', 'utf8')).build,
     appId: bundleId,
     directories: { app: source, output },
@@ -113,7 +113,12 @@ app.whenReady().then(() => {
     forceCodeSigning: true,
     mac: { ...JSON.parse(readFileSync('package.json', 'utf8')).build.mac, notarize: false, timestamp: 'none' },
     publish: { provider: 'generic', url: `http://127.0.0.1:${port}/`, updaterCacheDirName: `swcc-acceptance-${architecture}` },
-  }));
+  };
+  if (version !== versions.at(-1)) {
+    delete builder.mac.icon;
+    builder.extraResources = builder.extraResources.filter(resource => resource.from !== 'build/icons/LICENSE');
+  }
+  writeFileSync(config, JSON.stringify(builder));
   // Both next-version payloads must pin this scenario's storage and HOME, so a
   // Rosetta-to-ARM64 update does not relaunch into the other scenario's dataset.
   const payloadArchitectures = version === versions.at(-1) ? ['x64', 'arm64'] : [architecture];
@@ -143,6 +148,6 @@ writeFileSync(join(directory, 'fixture.json'), JSON.stringify({
   sourceCommit: spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(),
   bootstrap: join(directory, 'release-0.2.0', architecture === 'arm64' ? 'mac-arm64/SWCC.app' : 'mac/SWCC.app'),
   first: join(directory, 'release-0.2.1', architecture === 'arm64' ? 'mac-arm64/SWCC.app' : 'mac/SWCC.app'),
-  next, manifest: dump(manifest), artifact, artifacts, assembled: true,
+  next, manifest: dump(manifest), artifact, artifacts, assembled: true, iconMigration: true,
 }, null, 2));
 console.log(`Prepared signed, unnotarized ${architecture} fixtures; no app was launched. ${directory}`);

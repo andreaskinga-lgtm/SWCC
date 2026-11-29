@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, shell } from 'electron';
 import electronUpdater from 'electron-updater';
 import { join, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,6 +17,7 @@ autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
 autoUpdater.allowPrerelease = false;
 autoUpdater.allowDowngrade = false;
+if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('org.swcc.desktop');
 
 // This name is an upgrade contract, independent of the npm package/executable.
 const customRoot = app.commandLine.getSwitchValue('user-data-dir');
@@ -156,6 +157,9 @@ if (startupFailure) {
         if (!existsSync(join(process.resourcesPath, 'templates', 'annual-forms.pdf')))
           throw new Error('Bundled export template annual-forms.pdf is missing. Reinstall SWCC; your dataset has not been replaced.');
       }
+      const applicationIcon = app.isPackaged && process.platform === 'win32'
+        ? nativeImage.createFromPath(join(process.resourcesPath, 'app-icon.ico')) : undefined;
+      if (applicationIcon?.isEmpty()) throw new Error('The bundled application icon is missing or invalid. Reinstall SWCC; your dataset has not been replaced.');
       window = new BrowserWindow({
         title: 'SWCC — My learning portfolio',
         width: 1280, height: 900, minWidth: 520, minHeight: 550,
@@ -167,6 +171,7 @@ if (startupFailure) {
           autoHideMenuBar: true,
         } : {}),
         backgroundColor: '#f2f4eb',
+        ...(applicationIcon ? { icon: applicationIcon } : {}),
         webPreferences: {
           preload: join(directory, 'preload.cjs'),
           contextIsolation: true, nodeIntegration: false, sandbox: true,
