@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { MacUpdater } from 'electron-updater';
-import { load } from 'js-yaml';
-import { randomUUID } from 'node:crypto';
+import { dump, load } from 'js-yaml';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -48,7 +48,7 @@ interface UpdateFile {
   url: string;
   sha512: string;
   size: number;
-  blockMapSize: number;
+  blockMapSize?: number;
 }
 
 interface UpdateManifest {
@@ -171,6 +171,41 @@ test('release assembly rejects macOS metadata from a different version before cr
 
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain('version');
+  expect(existsSync(join(directory, 'latest-mac.yml'))).toBe(false);
+});
+
+test('macOS builder metadata verifies matching DMGs and assembles a ZIP-only updater feed', () => {
+  const directory = createMacFixture();
+  for (const arch of ['x64', 'arm64'] as const) {
+    const manifestPath = join(directory, `latest-mac-${arch}.yml`);
+    const manifest = load(readFileSync(manifestPath, 'utf8')) as UpdateManifest;
+    const name = `SWCC-${version}-mac-${arch}.dmg`;
+    const data = readFileSync(join(directory, name));
+    manifest.files.push({ url: name, sha512: createHash('sha512').update(data).digest('base64'), size: data.length });
+    writeFileSync(manifestPath, dump(manifest));
+    writeFileSync(join(directory, 'latest-mac.yml'), dump(manifest));
+    const validated = runContract('validate', '--platform', 'mac', '--architecture', arch, '--directory', directory);
+    expect(validated.status, validated.stderr).toBe(0);
+  }
+
+  const result = runContract('assemble', '--directory', directory);
+  expect(result.status, result.stderr).toBe(0);
+  const combined = load(readFileSync(join(directory, 'latest-mac.yml'), 'utf8')) as UpdateManifest;
+  expect(combined.files.map(file => file.url)).toEqual([macInstallers.x64.name, macInstallers.arm64.name]);
+});
+
+test('macOS assembly rejects a matching DMG with invalid integrity metadata', () => {
+  const directory = createMacFixture();
+  const manifestPath = join(directory, 'latest-mac-x64.yml');
+  const manifest = load(readFileSync(manifestPath, 'utf8')) as UpdateManifest;
+  const name = `SWCC-${version}-mac-x64.dmg`;
+  const data = readFileSync(join(directory, name));
+  manifest.files.push({ url: name, sha512: macInstallers.x64.sha512, size: data.length });
+  writeFileSync(manifestPath, dump(manifest));
+
+  const result = runContract('assemble', '--directory', directory);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain(`SHA-512 does not match ${name}`);
   expect(existsSync(join(directory, 'latest-mac.yml'))).toBe(false);
 });
 

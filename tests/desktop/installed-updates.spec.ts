@@ -67,6 +67,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
   let server: Server | undefined;
   let volume: string | undefined;
   const output = join(owned, 'output');
+  const evidenceBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/YQAAAABJRU5ErkJggg==', 'base64');
   const created: string[] = [];
 
   function command(program: string, args: string[]) {
@@ -130,7 +131,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
       mkdirSync(path, { recursive: true });
       created.push(path);
     }
-    cpSync(fixture.bootstrap, fixture.install, { recursive: true });
+    cpSync(fixture.bootstrap, fixture.install, { recursive: true, verbatimSymlinks: true });
     command('/usr/bin/codesign', ['--verify', '--deep', '--strict', fixture.install]);
     report.bootstrapSignatureVerified = true;
     expect(statSync(fixture.install).uid).toBe(process.getuid!());
@@ -145,13 +146,13 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     const activity = page.getByRole('dialog', { name: 'Record an activity' });
     await activity.getByLabel('Activity title').fill('Installed rollout evidence');
     await activity.getByRole('button', { name: 'Save activity', exact: true }).click();
-    const evidencePath = join(output, 'owned-evidence.txt');
-    writeFileSync(evidencePath, 'Preserved evidence across manual and native upgrades.\n');
+    const evidencePath = join(output, 'owned-evidence.png');
+    writeFileSync(evidencePath, evidenceBytes);
     await desktop!.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
     }, evidencePath);
     await page.getByRole('button', { name: 'Import evidence file', exact: true }).click();
-    await expect(page.getByRole('article', { name: 'Evidence E1' })).toContainText('owned-evidence.txt');
+    await expect(page.getByRole('article', { name: 'Evidence E1' })).toContainText('owned-evidence.png');
     await page.evaluate(async () => {
       const year = await window.swcc.createYear(2025);
       if (!year.ok) throw new Error(year.error.message);
@@ -160,7 +161,7 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     await ordinaryExit();
     rmSync(evidencePath);
     rmSync(fixture.install, { recursive: true });
-    cpSync(fixture.first, fixture.install, { recursive: true });
+    cpSync(fixture.first, fixture.install, { recursive: true, verbatimSymlinks: true });
     expect(installedVersion()).toBe('0.2.1');
     const first = await launch();
     expect(first.version).toBe('0.2.1');
@@ -258,8 +259,10 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     expect(marker.executable).toBe(executable);
     expect(Number.isSafeInteger(marker.pid) && marker.pid > 0).toBe(true);
     expect(command('/bin/ps', ['-p', String(marker.pid), '-o', 'comm='])).toBe(executable);
-    process.kill(marker.pid, 'SIGTERM');
-    await new Promise(resolveWait => setTimeout(resolveWait, 1500));
+    report.nativeRelaunchVerified = true;
+    process.kill(marker.pid, 'SIGKILL');
+    await expect.poll(() => spawnSync('/bin/ps', ['-p', String(marker.pid), '-o', 'comm=']).status,
+      { timeout: 10_000 }).toBe(1);
     command('/usr/bin/codesign', ['--verify', '--deep', '--strict', fixture.install]);
     const updated = await launch(executable, updatedArchitecture);
     expect(updated.version).toBe('0.2.2');
@@ -272,8 +275,8 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
     await page.evaluate(id => window.swcc.openYear(id), originalYear.year.id);
     const preview = await page.evaluate(async selection => window.swcc.previewEvidence(selection),
       { packageId: originalYear.year.id, activityId: files[0].activityId, evidenceId: files[0].id });
-    expect(preview.ok).toBe(true);
-    if (preview.ok) expect(Buffer.from(preview.value.data).toString('utf8')).toBe('Preserved evidence across manual and native upgrades.\n');
+    expect(preview).toMatchObject({ ok: true, value: { type: 'image/png' } });
+    if (preview.ok) expect(Buffer.from(preview.value.data)).toEqual(evidenceBytes);
     report.dataset = 'Two years, selected year, stable IDs/records and managed evidence preserved; source evidence removed';
     report.requests = requests;
   } finally {
@@ -286,8 +289,10 @@ test('owned installed bootstrap and native explicit update preserve the dataset'
         if (Number.isSafeInteger(marker.pid) && marker.pid > 0
           && (marker.executable === executable || marker.executable === join(owned, 'readonly-volume/SWCC.app/Contents/MacOS/SWCC'))
           && current === marker.executable) {
-          try { process.kill(marker.pid, 'SIGTERM'); }
+          try { process.kill(marker.pid, 'SIGKILL'); }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+          await expect.poll(() => spawnSync('/bin/ps', ['-p', String(marker.pid), '-o', 'comm=']).status,
+            { timeout: 10_000 }).toBe(1);
         }
       }
     } finally {

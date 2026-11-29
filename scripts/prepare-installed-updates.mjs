@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { dump, load } from 'js-yaml';
@@ -69,16 +69,15 @@ await run('npm', ['run', 'build']);
 for (const version of versions) {
   const source = join(directory, `source-${version}`);
   mkdirSync(source);
+  cpSync(resolve('node_modules'), join(source, 'node_modules'), { recursive: true, verbatimSymlinks: true });
   if (version === versions[0]) {
     const archive = join(directory, 'bootstrap.tar');
     await run('git', ['archive', '--format=tar', '--output', archive, bootstrapCommit]);
     await run('tar', ['-xf', archive, '-C', source]);
     rmSync(archive);
-    symlinkSync(resolve('node_modules'), join(source, 'node_modules'), 'dir');
     await run('npm', ['run', 'build'], source);
   } else {
     for (const name of ['dist', 'resources', 'build', 'package.json']) cpSync(resolve(name), join(source, name), { recursive: true });
-    symlinkSync(resolve('node_modules'), join(source, 'node_modules'), 'dir');
   }
   const project = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
   delete project.build;

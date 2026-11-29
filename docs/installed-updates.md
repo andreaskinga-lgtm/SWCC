@@ -22,6 +22,8 @@ Run sequentially across worktrees on an unlocked desktop, never alongside focus-
 
 Each scenario prepares its requested bootstrap/first architecture and **both** next-version architectures. The existing `release-contract.mjs` assembler validates one manifest containing both generated ZIPs and matching DMGs in that scenario's `release-0.2.2` directory. The fixture server serves every manifest-selected ZIP, leaving selection to the actual upstream updater. Both next-version apps pin the **same scenario's** storage, HOME and port; do not reuse the other scenario's signed ZIP, whose isolation entry point targets a different dataset. Rebuild older fixtures: they lack the complete payload map and same-scenario cross-architecture isolation. No sibling build or public GitHub fixture release is required.
 
+Generated projects contain local dependency-tree copies so npm can enumerate transitive packages and architecture rebuilds remain isolated. Architecture staging metadata may include its matching DMG; the assembler verifies that entry before emitting a ZIP-only combined feed. Manual bundle copies preserve framework symlinks verbatim so native signature verification remains valid.
+
 ### Isolation and verification
 
 - All installers, copied applications, datasets, output files and updater download caches are under `.work/installed-updates/`. Never point the harness at `/Applications/SWCC.app` or existing user storage.
@@ -62,3 +64,27 @@ On `agents/auto-updates-review-fixes-be148a21`, based on integration `2144251` a
 The checks include actual upstream macOS combined-manifest and x64-fallback downloads over Electron HTTP, offline cache/native loopback handoff, SHA-512 rejection, ordinary-exit consent, and the shared Settings → All years → dismiss → Settings path. Fixture HTTP routing returns the expected ARM64 bytes under simulated Rosetta. The Windows denial check uses a real rejected executable spawn on this macOS host; `UNKNOWN` and successful launch/quit ordering use controlled native transport. Neither those checks nor the newly complete fixture generator establish Windows NSIS execution or a signed installed macOS upgrade.
 
 The reported console remains `IOConsoleLocked:true`; focus-sensitive reader acceptance was not rerun and production focus checks are unchanged. Earlier bounded signing probes timed out, no Windows VM is available, and signing/notarization/native installed acceptance remains blocked. No signing retry or verification bypass was performed for this correction. Ticket 08 remains `ready-for-human`, with all true installed criteria unestablished.
+
+### Unlocked-console signing recheck — November 28, 2026
+
+A later check reported `IOConsoleLocked:No`. Two fresh, timestamp-free Developer ID Application signing probes passed in 13.27 and 10.79 seconds, each followed by successful strict signature verification. Both used the preparation script's signing arguments and 30-second bound. Temporary probes were removed; no credentials, keychain access controls or production signing settings were changed.
+
+The earlier signing timeout was not reproduced on the unlocked console. Local signing preflight is now demonstrated, so the next step is ARM64 fixture preparation and installed acceptance, followed sequentially by x64. No installer build, installed update, notarization or Gatekeeper acceptance was attempted during this recheck; ticket 08's installed criteria remain unestablished.
+
+### Locally signed ARM64 installed acceptance — November 28, 2026
+
+On the unlocked Apple Silicon desktop, `node scripts/prepare-installed-updates.mjs arm64` completed with signed ZIP/DMG artifacts and verified signatures. The opt-in installed scenario then **passed in 39.4 seconds**, using one worker and the generated ARM64 fixture. The actual native replacement from **0.2.1 to 0.2.2 took 3,898 ms**; the native post-install process was observed at the owned executable path, and controlled reopening verified version 0.2.2, ARM64 architecture and strict bundle signatures.
+
+The passing scenario also verified historical-source 0.2.0 manual replacement with 0.2.1; two years, selected year, stable records and exact managed PNG bytes after deleting the original source; ordinary exit/reopen without installation; retained offline readiness, opt-out and dismissal; main-process HTTP 503/checksum failures and cancellation; manual check-only and automatic download; and refusal to replace the genuinely read-only DMG installation with matching manual-install guidance.
+
+Actual execution exposed and corrected five harness/release-boundary defects:
+
+- Builder-generated metadata includes a matching DMG as well as its ZIP. The shared release validator now verifies optional matching DMGs, rejects duplicate/unrelated assets, preserves the ZIP legacy path, and assembles a ZIP-only feed. Two focused regressions failed before this correction; all **six release-contract tests passed** afterward, as did validation against the actual signed artifacts.
+- Symlinked generated-project dependency roots caused incomplete npm metadata and omitted transitive PDF dependencies from packaged apps. Local dependency-tree copies restored complete enumeration and successful startup without installing new dependencies.
+- Default Node bundle copying rewrote framework symlinks and invalidated signatures. Verbatim symlink copying passed strict verification.
+- The original text fixture could not use SWCC's deliberately PDF/image-only preview API. A valid PNG fixture now verifies exact preserved bytes through that API.
+- `SIGTERM` could encounter real application close guards during native-process teardown. The scenario now terminates only an identity-checked owned native PID and waits for its exit before controlled reopening; ordinary consent/close assertions remain real.
+
+Typecheck, lint, production build, script syntax and whitespace checks passed; the existing Vite large-chunk advisory remains. Saved evidence is in `.work/installed-updates/arm64/results.json` as the `installed-evidence` attachment. No owned process remained after teardown, and installation/data/HOME/output/mountpoint paths were removed; signed build fixtures remain reusable.
+
+**This supersedes the earlier ARM64 signing/installed-scenario blocker, not the remaining release gates.** The artifacts are locally signed, unnotarized, use the test bundle identity and historical-source bootstrap, and have not established official previous-release, production identity/storage, notarized/Gatekeeper, native Intel or Windows acceptance. Installed save-failure/unfinished-input/active-operation guards and full Settings backup/restore preference preservation also remain outstanding. Ticket 08 stays `ready-for-human`; the next local step is sequential x64/Rosetta fixture preparation and installed acceptance.

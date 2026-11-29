@@ -74,6 +74,8 @@ The Developer ID Application certificate can sign both apps; SWCC keeps its own 
 
 For a build without publishing, open **Actions → Release → Run workflow** on `main`. The workflow checks types, lint and real-SQLite operations, then builds Windows x64, Intel Mac and Apple Silicon Mac on their native runners with publication disabled. Missing macOS credentials fail the build instead of silently producing unsigned downloads. macOS builds use hardened runtime, a Developer ID signature and Apple notarization; signature, stapled ticket and Gatekeeper assessments must pass. Each packaged executable must also pass offline creation/restart, PDF review, forms export and full-backup smoke tests. The assembly job combines the two builder-generated macOS manifests, verifies updater payload names, versions, sizes and hashes against local artifacts, and generates `SHA256SUMS.txt` for the three manual installers. Download the assembled `release-assets` artifact to inspect the complete draft payload; it expires after 14 days. Failure traces appear in `diagnostics-*` artifacts. A workflow-dispatch build does not create or publish a GitHub release.
 
+Architecture-specific electron-builder macOS metadata may list the matching manual DMG alongside its updater ZIP. The release validator verifies both entries when present, rejects unrelated or duplicate assets, and keeps the assembled updater feed ZIP-only.
+
 To prepare the first public version, after merging this setup:
 
 ```sh
@@ -122,7 +124,7 @@ Installed copies are checked for writable application/parent locations before ha
 
 The release-contract validator and packaged smoke tests verify metadata and app packaging, not installed version-to-version upgrades. Real installed acceptance on Windows x64, macOS x64, and macOS arm64 remains deferred to ticket 08; do not report those upgrades as passed until tested on the supported systems.
 
-See [isolated installed-update acceptance](installed-updates.md) for the bounded, opt-in owned macOS installation harness, signing prerequisites, cleanup, and outstanding Windows/notarized acceptance. The current host's local signing attempts timed out; no installed platform upgrade is certified.
+See [isolated installed-update acceptance](installed-updates.md) for the bounded, opt-in owned macOS installation harness, signing prerequisites, cleanup, and outstanding acceptance. The locally signed, unnotarized ARM64 installed scenario has passed on the unlocked host; x64/Rosetta, native Intel, Windows, official previous-release and production signed/notarized acceptance remain outstanding.
 
 ## Storage and upgrades
 

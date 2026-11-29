@@ -51,22 +51,23 @@ async function verifyFileEntry(directory, manifestName, file) {
   }
 }
 
-async function validateMetadata(directory, fileName, version, expectedAssets) {
+async function validateMetadata(directory, fileName, version, expectedAssets, optionalAssets = []) {
   const manifest = await readManifest(join(directory, fileName));
   assert.equal(manifest.version, version, `${fileName} version does not match ${version}`);
   assert.ok(Array.isArray(manifest.files), `${fileName} must contain updater file metadata`);
   for (const file of manifest.files) {
     assert.ok(file && typeof file.url === 'string' && /^[A-Za-z0-9._-]+$/.test(file.url), `${fileName} must reference a portable asset name`);
   }
+  assert.equal(new Set(manifest.files.map(file => file.url)).size, manifest.files.length, `${fileName} must not contain duplicate assets`);
   assert.deepEqual(
-    manifest.files.map(file => file?.url),
+    manifest.files.filter(file => !optionalAssets.includes(file.url)).map(file => file.url),
     expectedAssets,
     `${fileName} must reference exactly these updater assets: ${expectedAssets.join(', ')}`,
   );
 
   for (const file of manifest.files) await verifyFileEntry(directory, fileName, file);
 
-  const legacyFile = manifest.files.find(file => file.url === manifest.path);
+  const legacyFile = manifest.files.find(file => file.url === manifest.path && expectedAssets.includes(file.url));
   assert.ok(legacyFile, `${fileName} legacy path must match an updater asset`);
   assert.equal(manifest.sha512, legacyFile.sha512, `${fileName} legacy SHA-512 must match its path`);
   return manifest;
@@ -85,10 +86,12 @@ async function validateWindows(directory, productName, version) {
 async function validateMac(directory, productName, version, architecture, metadataName = 'latest-mac.yml') {
   const architectures = architecture === 'both' ? ['x64', 'arm64'] : [architecture];
   const expectedAssets = architectures.map(arch => macAssetName(productName, version, arch));
-  await validateMetadata(directory, metadataName, version, expectedAssets);
-  for (const arch of architectures) {
-    await requireFile(directory, `${productName}-${version}-mac-${arch}.dmg`, `macOS ${arch} manual installer`);
+  const installers = architectures.map(arch => `${productName}-${version}-mac-${arch}.dmg`);
+  const manifest = await validateMetadata(directory, metadataName, version, expectedAssets, architecture === 'both' ? [] : installers);
+  for (let index = 0; index < architectures.length; index++) {
+    await requireFile(directory, installers[index], `macOS ${architectures[index]} manual installer`);
   }
+  return manifest;
 }
 
 function comparableMacMetadata(manifest) {
@@ -103,14 +106,15 @@ function comparableMacMetadata(manifest) {
 async function assembleMac(directory, productName, version) {
   const x64File = 'latest-mac-x64.yml';
   const arm64File = 'latest-mac-arm64.yml';
-  const x64 = await validateMetadata(directory, x64File, version, [macAssetName(productName, version, 'x64')]);
-  const arm64 = await validateMetadata(directory, arm64File, version, [macAssetName(productName, version, 'arm64')]);
+  const x64 = await validateMac(directory, productName, version, 'x64', x64File);
+  const arm64 = await validateMac(directory, productName, version, 'arm64', arm64File);
   assert.deepEqual(comparableMacMetadata(x64), comparableMacMetadata(arm64), 'macOS architecture metadata must describe the same release');
 
-  const x64Entry = x64.files[0];
+  const x64Entry = x64.files.find(file => file.url === macAssetName(productName, version, 'x64'));
+  const arm64Entry = arm64.files.find(file => file.url === macAssetName(productName, version, 'arm64'));
   const combined = {
     ...x64,
-    files: [...x64.files, ...arm64.files],
+    files: [x64Entry, arm64Entry],
     path: x64Entry.url,
     sha512: x64Entry.sha512,
   };
