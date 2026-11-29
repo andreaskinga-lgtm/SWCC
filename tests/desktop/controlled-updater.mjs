@@ -12,7 +12,9 @@ import { syncBuiltinESMExports } from 'node:module';
 
 const payload = Buffer.from('Controlled updater verified payload\n');
 const sha512 = createHash('sha512').update(payload).digest('base64');
-const artifactName = `SWCC-${process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0'}-${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}.${process.platform === 'win32' ? 'exe' : 'zip'}`;
+const version = process.env.SWCC_TEST_UPDATER_VERSION;
+if (!version) throw new Error('Controlled updater requires SWCC_TEST_UPDATER_VERSION.');
+const artifactName = `SWCC-${version}-${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}.${process.platform === 'win32' ? 'exe' : 'zip'}`;
 let releaseSlowCheck;
 
 function record(entry) {
@@ -71,7 +73,6 @@ class ControlledUpdater extends EventEmitter {
       throw new Error('The controlled release service failed.');
     }
 
-    const version = process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0';
     const updateInfo = {
       version, files: [{ url: artifactName, sha512, size: payload.length }],
       releaseDate: new Date().toISOString(),
@@ -101,7 +102,7 @@ class ControlledUpdater extends EventEmitter {
       setTimeout(() => {
         writeFileSync(file, payload);
         this.emit('update-downloaded', {
-          version: process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0', downloadedFile: file,
+          version, downloadedFile: file,
         });
       }, 700);
       await cancelled;
@@ -111,7 +112,7 @@ class ControlledUpdater extends EventEmitter {
     writeFileSync(file, process.env.SWCC_TEST_UPDATER_SCENARIO === 'invalid' && this.downloads === 1
       ? Buffer.from('Invalid downloaded payload\n') : payload);
     this.emit('update-downloaded', {
-      version: process.env.SWCC_TEST_UPDATER_VERSION ?? '0.3.0', downloadedFile: file,
+      version, downloadedFile: file,
     });
     if (process.env.SWCC_TEST_UPDATER_SCENARIO === 'interrupted' && this.downloads === 1) {
       writeFileSync(file, 'Partial');
@@ -137,10 +138,10 @@ async function realMacUpdater() {
   const scenario = process.env.SWCC_TEST_UPDATER_SCENARIO;
   const files = scenario === 'upstream-combined'
     ? ['x64', 'arm64'].map(architecture => ({
-      url: `SWCC-0.3.0-mac-${architecture}.zip`, sha512, size: payload.length,
+      url: `SWCC-${version}-mac-${architecture}.zip`, sha512, size: payload.length,
     }))
-    : [{ url: scenario === 'upstream-x64-fallback' ? 'SWCC-0.3.0-mac-x64.zip'
-      : scenario === 'upstream-dmg-only' ? 'SWCC-0.3.0-mac-arm64.dmg' : artifactName, sha512, size: payload.length }];
+    : [{ url: scenario === 'upstream-x64-fallback' ? `SWCC-${version}-mac-x64.zip`
+      : scenario === 'upstream-dmg-only' ? `SWCC-${version}-mac-arm64.dmg` : artifactName, sha512, size: payload.length }];
   const configPath = join(root, 'controlled-app-update.yml');
   writeFileSync(configPath, JSON.stringify({ updaterCacheDirName: 'upstream-cache' }));
   const server = createServer((request, response) => {
@@ -152,7 +153,7 @@ async function realMacUpdater() {
     }
     if (path === '/latest-mac.yml') {
       response.end(JSON.stringify({
-        version: '0.3.0', releaseDate: '2026-11-28T00:00:00Z',
+        version, releaseDate: '2026-11-28T00:00:00Z',
         files,
       }));
     } else if (files.some(file => path === `/${file.url}`)) {

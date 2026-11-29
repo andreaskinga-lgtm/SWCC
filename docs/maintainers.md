@@ -128,6 +128,14 @@ See [isolated installed-update acceptance](installed-updates.md) for the bounded
 
 ## Storage and upgrades
 
+### 0.3.0 beta-tester rollout
+
+Version 0.3.0 introduces automatic updates, Settings and the updated desktop top bar. The maintainer approved publishing this beta-tester rollout before all installed acceptance targets are available. Release builds and the isolated locally signed ARM64 update passed; remaining native Intel/Windows, production installed-upgrade and guard/restore acceptance stays open in ticket 08.
+
+Version preparation passed 15 focused unit/release tests, all 51 updater desktop tests, typecheck, lint and build. Release fixtures now follow the package version, and controlled updater candidates remain newer than the running app across future version bumps.
+
+Existing 0.2.0 installations have no updater and require one manual installation of 0.3.0. Later published stable versions can be acquired in-app. Create a full backup before upgrading, retain the manual installers, and report beta issues rather than treating successful packaging as completed installed acceptance.
+
 Normal storage is **always** `<Electron appData>/SWCC`, independent of npm package names, app version, architecture, or executable location:
 
 - macOS: `~/Library/Application Support/SWCC`

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const version = '0.2.0';
+const { version }: { version: string } = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const contractScript = resolve('scripts/release-contract.mjs');
 const fixtureRoots: string[] = [];
 
@@ -166,7 +166,7 @@ test('macOS assembly keeps both updater payloads and selects only the matching a
 });
 
 test('release assembly rejects macOS metadata from a different version before creating a channel manifest', () => {
-  const directory = createMacFixture('0.2.1');
+  const directory = createMacFixture(`${version}-mismatch`);
   const result = runContract('assemble', '--version', version, '--directory', directory);
 
   expect(result.status).not.toBe(0);
