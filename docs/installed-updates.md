@@ -131,6 +131,41 @@ The script does **not** establish cached icon refresh or dataset preservation:
 attach screenshots and complete those checklist assertions. Its Windows execution
 remains unverified until a Windows target is available.
 
+### Development evidence — November 29, 2026
+
+On unlocked macOS **26.6.2 arm64**, both isolated installed routes passed with the
+test identity `org.swcc.desktop.installed-acceptance`, locally signed/unnotarized
+artifacts, and historical-source bootstrap. The owned installation was
+`.work/installed-updates/arm64/Applications/SWCC.app`: old-icon versions **0.2.0**
+and **0.2.1**, then sprout version **0.2.2**. Built-in replacement took **2,888 ms**;
+manual replacement took **2,142 ms**. Both verified the same installation path,
+version, signatures, preserved years/selection/managed evidence and native
+small-size icon observations. Native PNGs and route reports are saved under
+`.work/installed-updates/arm64/icon-evidence/`; the full desktop report is
+`.work/icon-desktop-validation.json`. Existing Dock items and custom aliases were
+**not measured** in this shared OS account.
+
+Focused checks: **53 desktop passes** (both installed routes plus all 51 updater
+regressions), **208 unit passes**, typecheck and lint. Final Retina-enabled macOS
+package/signature/native-icon checks passed, including explicit @2x ICNS
+representations. Windows x64 cross-packaging compiled the NSIS installer and
+targeted shell-notification include; release metadata, bundled runtime ICO and
+license checks passed. This is not Windows execution or launcher acceptance.
+
+The full desktop integration run reported **148 passed, 2 skipped, 2 failed**.
+The packaged-icon opt-in test (run separately and passed) and Windows-only caption
+test were skipped in that run. The unchanged year-overview navigation test timed
+out once and passed on isolated rerun. The unchanged narrow reader overflow check
+failed again in isolation and reproduced at the untouched starting commit
+`513bed3`; no unrelated renderer/focus changes were made. Its diagnostic trace is
+retained in `.work/icon-baseline-results/`.
+
+Two-axis review found no significant Standards issues; the Spec axis confirmed
+the production matrix and existing/customized-launcher observations remain
+acceptance blockers. No production release was published, no shared installation
+or pins were modified, and no icon cache was purged. All production matrix cells
+above remain Pending.
+
 ## Unmet platform acceptance
 
 On November 28, 2026, macOS 26.6.2 arm64 packaging reached electron-builder's real codesign step, which stalled for approximately four minutes and was stopped with its process tree. A separate timestamp-free `/usr/bin/codesign` probe timed out after 30 seconds. Both architecture-specific preparation commands subsequently failed the same bounded preflight with `ETIMEDOUT`. One Developer ID Application identity was enumerated, but signing usability was not established; no identity/private-key details were printed. No signed installer completed and no installed application was launched.
