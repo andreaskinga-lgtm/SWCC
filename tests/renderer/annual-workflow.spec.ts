@@ -136,6 +136,66 @@ test('long card headings and requirements wrap within a 390px overview', async (
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('activity entry and reversible requirements keep annual cards and both draft warnings in agreement', async ({ page }) => {
+  await openYear(page, 'complete');
+  const navigate = (name: string) => page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+  const annualStatus = page.getByRole('status', { name: 'Annual package status' });
+  const checkExports = async (missing?: string) => {
+    for (const [button, title, action] of [
+      ['Export Forms PDF', 'Export annual forms', 'PDF'],
+      ['Export Complete Portfolio ZIP', 'Export complete annual portfolio', 'ZIP'],
+    ]) {
+      await page.getByRole('button', { name: button, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: title, exact: true });
+      const warning = dialog.getByRole('region', { name: 'Draft export warning' });
+      if (missing) {
+        await expect(warning.getByRole('listitem')).toHaveText([missing]);
+        await expect(warning).not.toContainText(/manual|confirmation|submission date|completion date|status/i);
+      } else await expect(warning).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: `Export ${missing ? 'draft ' : ''}${action}`, exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    }
+  };
+  await expect(annualStatus).toHaveText('Complete');
+  await expect(page.getByRole('button', { name: 'Record submission date', exact: true })).toBeVisible();
+  await checkExports();
+  await page.getByRole('list', { name: 'Annual steps', exact: true })
+    .getByRole('button', { name: 'Development plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Add activity', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record an activity' });
+  await dialog.getByLabel('Learning Activity/Experience').fill('Supplementary reading');
+  await dialog.getByRole('button', { name: 'Save activity', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Complete');
+  await page.getByRole('button', { name: 'Select activity A1', exact: true }).click();
+  await page.getByLabel('Evidence notes', { exact: true }).fill('');
+  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Incomplete');
+  await navigate('Year overview');
+  await expect(annualStatus).toHaveText('In Progress');
+  await expect(page.getByRole('status', { name: 'Step 1 readiness' })).toHaveText('Complete');
+  await expect(page.getByRole('status', { name: 'Step 2 readiness' })).toHaveText('Complete');
+  const evidenceMissing = 'A1 needs evidence notes or a readable evidence file.';
+  await expect(page.getByRole('list', { name: 'Step 3 missing items' })).toHaveText(evidenceMissing);
+  await checkExports(evidenceMissing);
+  await navigate('Development plan');
+  await page.getByRole('button', { name: 'Select activity A1', exact: true }).click();
+  await page.getByLabel('Evidence notes', { exact: true }).fill('Notes at https://example.org/consultation');
+  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Complete');
+  await page.getByLabel('Plan date', { exact: true }).fill('');
+  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Incomplete');
+  await navigate('Year overview');
+  await expect(annualStatus).toHaveText('In Progress');
+  await expect(page.getByRole('list', { name: 'Step 3 missing items' })).toHaveText('Enter a valid plan date.');
+  await checkExports('Enter a valid plan date.');
+  await navigate('Development plan');
+  await page.getByLabel('Plan date', { exact: true }).fill('2024-02-01');
+  await navigate('Year overview');
+  await expect(annualStatus).toHaveText('Complete');
+  await checkExports();
+  await page.reload();
+  await expect(annualStatus).toHaveText('Complete');
+});
+
 for (const state of ['incomplete', 'mixed', 'complete'] as const) {
   test(`annual cards expose current content requirements in the ${state} state`, async ({ page }) => {
     await openYear(page, state);
