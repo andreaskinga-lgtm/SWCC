@@ -16,7 +16,10 @@ npm run dev           # Vite renderer + Electron; restart for main/preload chang
 npm run typecheck
 npm run lint
 npm test             # public application operations, real SQLite
+npm run test:renderer # presentation and interaction checks in headless Chromium
+npm run test:smoke    # five representative real-Electron journeys, builds first
 npm run test:desktop # production file:// renderer in real Electron, no Vite server
+npm run test:all     # all public-operation, browser-renderer and desktop checks
 npm run build
 npm start            # production assets; build first
 npm run package:dir
@@ -32,6 +35,72 @@ Run desktop checks from an unlocked, interactive macOS session. Native focus gat
 reader progress, so a locked session can fail reader checks even when DOM focus
 appears active. Native full-screen transitions also require an interactive desktop.
 Do not bypass the native focus guard to make those checks pass.
+
+### Choosing tests without running everything
+
+During implementation, run the affected tests plus typecheck and lint. Expand to
+directly affected regressions when needed. Use the complete desktop suite at an
+integration checkpoint or final validation, not after each edit.
+
+```sh
+npm test -- tests/updates.test.ts
+npm run test:renderer -- tests/renderer/assessment-action.spec.ts
+npm run test:desktop -- tests/desktop/updates.spec.ts
+npm run test:smoke
+```
+
+`test:desktop` builds production assets before running the selection. After a
+successful build, use `npm run test:desktop:run -- <files or --grep selector>` to
+repeat tests without rebuilding unchanged assets. Rebuild after production source
+changes; the browser suite uses Vite and does not require this build.
+
+Install the browser once after `npm ci` with `npx playwright install chromium`.
+`test:renderer` starts and stops its own isolated Vite server on loopback port 5186;
+it refuses to reuse another worktree's server. Browser contexts and fixture records
+are isolated per test, and two headless workers can run concurrently without
+stealing OS focus. Desktop tests retain a single worker, fresh storage roots and
+real native close guards.
+
+The test layers have different responsibilities:
+
+- **Public operations / coordinator:** use real SQLite, files, PDFs and archives
+  without opening windows. Put detailed validation, continuation-page layout,
+  integrity/corruption combinations, scheduling and concurrency matrices here.
+  Updater coordinator tests use controlled providers and fake time, including
+  reopening real cache files; real upstream/native transport remains a desktop check.
+- **Browser renderer:** exercise production React components and CSS with a typed,
+  test-owned desktop bridge. Keep spacing, responsive navigation, pointer gestures
+  and presentation transitions here. Unconfigured fixture operations fail explicitly.
+  These checks do not prove disk persistence, preload/IPC, native focus or installation.
+- **Desktop:** retain representative end-to-end UI journeys and actual native
+  integration, including failed saves, guarded close/restart, real PDF loading,
+  evidence, backup and restore. Seed unrelated prerequisites through existing public
+  operations rather than replaying creation dialogs. Do not share a mutable app
+  between tests or add production test-only shortcuts.
+- **Packaged / installed:** `SWCC_PACKAGED_EXECUTABLE="/absolute/path/to/SWCC" npm run test:packaged`
+  runs the six `@packaged` smoke cases used by
+  release CI, without rebuilding the packaged executable. The five `@smoke` cases
+  are the small source-build desktop check. Neither selection replaces the opt-in
+  installed-upgrade acceptance described in [installed updates](installed-updates.md).
+
+Keep detailed PDF assertions in `tests/forms-export.test.ts` and
+`tests/portfolio-export.test.ts`; desktop exports still verify actual output,
+latest-edit consumption, failure feedback and retry. The full real-reader
+completion journey and backup/restore safety checks remain in the desktop suite.
+
+Both Playwright configurations report slow files and retain failure traces.
+Per-case durations and outcomes are written to `test-results/desktop-results.json`
+and `test-results/renderer-results.json`; traces use separate `desktop/` and
+`renderer/` subdirectories so one runner does not erase the other's diagnostics.
+Inspect timing reports before adding sleeps, retries, broader selections or more
+desktop workers. Preserve event/race checks; prefer explicit release signals or
+fake time for logic tests over arbitrary delays.
+
+Initial macOS arm64 measurements on December 1, 2026: 23 updater coordinator checks
+took about 0.3 seconds, and 14 browser checks took 10.6 seconds. Three serial
+repetitions of the five desktop smoke cases passed in 32.9 seconds total (about
+11 seconds per selection, excluding the build). These are observations, not hard
+timeouts or installed-platform acceptance.
 
 ## Window chrome
 

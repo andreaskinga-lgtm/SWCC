@@ -156,7 +156,7 @@ test.describe('interactive desktop', () => {
   });
 });
 
-test('window bridge close enters the native close guard before acknowledgement', async () => {
+test('window bridge close enters the native close guard before acknowledgement', { tag: '@smoke' }, async () => {
   const observation = await desktop.evaluateHandle(({ BrowserWindow }) => ({
     closed: new Promise<boolean>(resolve => {
       BrowserWindow.getAllWindows()[0].once('close', event => resolve(event.defaultPrevented));

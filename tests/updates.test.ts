@@ -8,7 +8,7 @@ import electron from 'electron';
 import { createServer } from 'node:http';
 import type { UpdateInfo } from 'electron-updater';
 import { createUpdateCoordinator, selectSupportedUpdateFile } from '../src/main/updates.js';
-import type { UpdateProvider } from '../src/main/updates.js';
+import type { UpdateCoordinator, UpdateProvider } from '../src/main/updates.js';
 import { serveInstalledUpdatePayload } from './desktop/installed-update-helpers.js';
 
 vi.mock('node:child_process', async importOriginal => {
@@ -46,12 +46,12 @@ function target(platform: string, arch: string, rosetta = false) {
   });
 }
 
-function provider(files: UpdateInfo['files']) {
-  const root = resolve('.work', `update-review-${randomUUID()}`);
+function provider(files: UpdateInfo['files'], options: { root?: string; version?: string } = {}) {
+  const root = options.root ?? resolve('.work', `update-review-${randomUUID()}`);
   mkdirSync(root, { recursive: true });
   roots.push(root);
   const info: UpdateInfo = {
-    version: '0.3.0', releaseDate: '2026-11-28T00:00:00Z', files, path: files[0].url, sha512: files[0].sha512,
+    version: options.version ?? '0.3.0', releaseDate: '2026-11-28T00:00:00Z', files, path: files[0].url, sha512: files[0].sha512,
   };
   class Updater extends EventEmitter {
     autoDownload = true;
@@ -68,8 +68,189 @@ function provider(files: UpdateInfo['files']) {
     });
   }
   const updater = new Updater();
-  return { updater, coordinator: createUpdateCoordinator(updater as unknown as UpdateProvider, '0.2.0', true, root), root };
+  return { updater, coordinator: createUpdateCoordinator(updater as unknown as UpdateProvider, '0.2.0', true, root), root, info };
 }
+
+const updateFiles = [{ url: 'SWCC-0.3.0-win-x64.exe', sha512, size: payload.length }];
+
+function reaches(coordinator: UpdateCoordinator, status: ReturnType<UpdateCoordinator['getState']>['status']) {
+  return new Promise<void>(resolveState => {
+    const unsubscribe = coordinator.subscribe(state => {
+      if (state.status === status) { unsubscribe(); resolveState(); }
+    });
+  });
+}
+
+test('automatic checks wait for startup, never overlap, repeat six hours after completion, and stop on exit', async () => {
+  vi.useFakeTimers();
+  target('win32', 'x64');
+  const { coordinator, updater, info } = provider(updateFiles);
+  let releaseCheck!: () => void;
+  updater.checkForUpdates.mockImplementationOnce(() => new Promise(resolveCheck => {
+    releaseCheck = () => resolveCheck({ isUpdateAvailable: false, updateInfo: info, versionInfo: info });
+  }));
+  updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: false, updateInfo: info, versionInfo: info });
+  await coordinator.initialize();
+  coordinator.startAutomaticUpdates();
+  coordinator.startAutomaticUpdates();
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(updater.checkForUpdates).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(coordinator.getState().status).toBe('checking');
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  const checked = reaches(coordinator, 'no-update');
+  releaseCheck();
+  await checked;
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000 - 1);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
+  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+  coordinator.stopAutomaticUpdates();
+  await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
+});
+
+test('an automatic integrity failure retries successfully on the next six-hour check', async () => {
+  vi.useFakeTimers();
+  target('win32', 'x64');
+  const { coordinator, updater, root } = provider(updateFiles);
+  updater.downloadUpdate.mockImplementationOnce(async () => {
+    const path = resolve(root, updateFiles[0].url);
+    writeFileSync(path, Buffer.alloc(payload.length, 0));
+    return [path];
+  });
+  await coordinator.initialize();
+  const failed = reaches(coordinator, 'error');
+  coordinator.startAutomaticUpdates();
+  await vi.advanceTimersByTimeAsync(5_000);
+  await failed;
+  expect(coordinator.getState()).toMatchObject({ status: 'error', failure: 'download', message: expect.stringContaining('integrity') });
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000 - 1);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  const ready = reaches(coordinator, 'ready');
+  await vi.advanceTimersByTimeAsync(1);
+  await ready;
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
+  expect(updater.downloadUpdate).toHaveBeenCalledTimes(2);
+  expect(updater.quitAndInstall).not.toHaveBeenCalled();
+  coordinator.stopAutomaticUpdates();
+});
+
+test('disabling automatic updates cancels an active download and ignores a late completion', async () => {
+  vi.useFakeTimers();
+  target('win32', 'x64');
+  const { coordinator, updater, root } = provider(updateFiles);
+  let finishDownload!: (paths: string[]) => void;
+  updater.downloadUpdate.mockImplementationOnce(() => new Promise(resolveDownload => { finishDownload = resolveDownload; }));
+  await coordinator.initialize();
+  await coordinator.checkForUpdates();
+  const downloading = coordinator.downloadUpdate();
+  await Promise.resolve();
+  const disabled = coordinator.setAutomaticUpdates(false);
+  const path = resolve(root, updateFiles[0].url);
+  writeFileSync(path, payload);
+  finishDownload([path]);
+  expect(await downloading).toMatchObject({ ok: false, error: { message: 'Download cancelled.' } });
+  expect(await disabled).toMatchObject({ ok: true, value: { automaticUpdatesEnabled: false, status: 'available' } });
+  updater.emit('update-downloaded', { version: '0.3.0', downloadedFile: path });
+  updater.emit('download-progress', { percent: 100 });
+  expect(coordinator.getState()).toMatchObject({ automaticUpdatesEnabled: false, status: 'available' });
+  coordinator.startAutomaticUpdates();
+  await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  const approveClose = vi.fn();
+  expect(await coordinator.installReadyUpdate(approveClose)).toMatchObject({ ok: false });
+  expect(approveClose).not.toHaveBeenCalled();
+  coordinator.stopAutomaticUpdates();
+});
+
+test('disabling automatic updates preserves verified readiness and the preference when the coordinator is recreated', async () => {
+  target('win32', 'x64');
+  const { coordinator, root } = provider(updateFiles);
+  await coordinator.initialize();
+  await coordinator.checkForUpdates();
+  expect(await coordinator.downloadUpdate()).toMatchObject({ ok: true, value: { status: 'ready' } });
+  expect(await coordinator.setAutomaticUpdates(false)).toMatchObject({ ok: true, value: { status: 'ready', automaticUpdatesEnabled: false } });
+  const reopened = provider(updateFiles, { root });
+  await reopened.coordinator.initialize();
+  expect(reopened.coordinator.getState()).toMatchObject({ status: 'ready', candidateVersion: '0.3.0', automaticUpdatesEnabled: false });
+  expect(reopened.updater.quitAndInstall).not.toHaveBeenCalled();
+});
+
+test.each(['missing', 'partial', 'integrity', 'incompatible', 'invalid record'] as const)(
+  'a %s cached update cannot become ready after reopening and can be downloaded again',
+  async corruption => {
+    target('win32', 'x64');
+    const { coordinator, root } = provider(updateFiles);
+    await coordinator.checkForUpdates();
+    expect(await coordinator.downloadUpdate()).toMatchObject({ ok: true });
+    const artifact = resolve(root, updateFiles[0].url);
+    const receipt = resolve(root, 'ready.json');
+    if (corruption === 'missing') rmSync(artifact);
+    if (corruption === 'partial') writeFileSync(artifact, 'Partial');
+    if (corruption === 'integrity') writeFileSync(artifact, Buffer.alloc(payload.length, 0));
+    if (corruption === 'incompatible') target('win32', 'arm64');
+    if (corruption === 'invalid record') writeFileSync(receipt, '{invalid');
+    const reopened = provider(updateFiles, { root });
+    await reopened.coordinator.initialize();
+    expect(reopened.coordinator.getState()).toMatchObject({ status: 'error', failure: 'cache' });
+    expect(reopened.updater.checkForUpdates).not.toHaveBeenCalled();
+    expect(reopened.updater.downloadUpdate).not.toHaveBeenCalled();
+    const approveClose = vi.fn();
+    expect(await reopened.coordinator.installReadyUpdate(approveClose)).toMatchObject({ ok: false });
+    expect(approveClose).not.toHaveBeenCalled();
+    target('win32', 'x64');
+    expect(await reopened.coordinator.checkForUpdates()).toMatchObject({ ok: true });
+    expect(await reopened.coordinator.downloadUpdate()).toMatchObject({ ok: true, value: { status: 'ready' } });
+  },
+);
+
+test.each([
+  ['a draft release', '0.3.0', false],
+  ['a prerelease', '0.3.0-beta.1', true],
+  ['a downgrade', '0.1.0', true],
+] as const)('does not offer or download %s', async (_description, version, isUpdateAvailable) => {
+  target('win32', 'x64');
+  const { coordinator, updater, info } = provider(updateFiles, { version });
+  updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable, updateInfo: info, versionInfo: info });
+  expect(await coordinator.checkForUpdates()).toMatchObject({ ok: true, value: { status: 'no-update' } });
+  expect(await coordinator.downloadUpdate()).toMatchObject({ ok: false });
+  expect(updater).toMatchObject({ autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false, allowDowngrade: false });
+  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+});
+
+test('concurrent checks share one provider request without admitting a download during the check', async () => {
+  target('win32', 'x64');
+  const { coordinator, updater } = provider(updateFiles);
+  const first = coordinator.checkForUpdates();
+  const second = coordinator.checkForUpdates();
+  expect(await coordinator.downloadUpdate()).toMatchObject({ ok: false });
+  expect(await Promise.all([first, second])).toEqual([
+    { ok: true, value: { currentVersion: '0.2.0', automaticUpdatesEnabled: true, status: 'available', candidateVersion: '0.3.0' } },
+    { ok: true, value: { currentVersion: '0.2.0', automaticUpdatesEnabled: true, status: 'available', candidateVersion: '0.3.0' } },
+  ]);
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+});
+
+test('concurrent downloads share one verified payload and reject a competing check', async () => {
+  target('win32', 'x64');
+  const { coordinator, updater } = provider(updateFiles);
+  await coordinator.checkForUpdates();
+  const results = await Promise.all([coordinator.downloadUpdate(), coordinator.downloadUpdate(), coordinator.checkForUpdates()]);
+  expect(results.slice(0, 2)).toEqual([
+    { ok: true, value: { currentVersion: '0.2.0', automaticUpdatesEnabled: true, status: 'ready', candidateVersion: '0.3.0' } },
+    { ok: true, value: { currentVersion: '0.2.0', automaticUpdatesEnabled: true, status: 'ready', candidateVersion: '0.3.0' } },
+  ]);
+  expect(results[2]).toMatchObject({ ok: false, error: { message: 'Wait for the update download to finish.' } });
+  expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  expect(updater.downloadUpdate).toHaveBeenCalledTimes(1);
+});
 
 test('Intel discovery rejects an ARM64-only manifest even when upstream announces availability', async () => {
   vi.useFakeTimers();

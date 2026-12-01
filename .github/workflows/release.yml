@@ -142,14 +142,7 @@ jobs:
         env:
           SWCC_PACKAGED_EXECUTABLE: ${{ github.workspace }}/${{ matrix.executable }}
         run: |
-          npx playwright test \
-            tests/desktop/drafts.spec.ts \
-            tests/desktop/review.spec.ts \
-            tests/desktop/forms.spec.ts \
-            tests/desktop/backup.spec.ts \
-            tests/desktop/application-icon.spec.ts \
-            --forbid-only \
-            --grep 'keyboard creation, duplicate recovery|local real PDF display|classic scrollbars|C dashboard export|C backup screen|OS icon service'
+          npm run test:packaged
       - name: Upload installer and updater assets
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

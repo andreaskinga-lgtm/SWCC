@@ -1,30 +1,8 @@
-import { test, expect, _electron as electron } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { mkdirSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { closeDesktop } from './environment.js';
+import { test, expect } from './fixture.js';
+import type { Page, Locator } from '@playwright/test';
 
-let desktop: ElectronApplication;
 let page: Page;
-let root: string;
-
-test.beforeEach(async () => {
-  root = resolve('.work', `desktop-assessment-action-${randomUUID()}`);
-  mkdirSync(root, { recursive: true });
-  desktop = await electron.launch({
-    executablePath: process.env.SWCC_PACKAGED_EXECUTABLE,
-    args: [...(process.env.SWCC_PACKAGED_EXECUTABLE ? [] : ['.']), `--user-data-dir=${root}`],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '' },
-  });
-  page = await desktop.firstWindow();
-  await page.context().setOffline(true);
-});
-
-test.afterEach(async () => {
-  if (desktop) await closeDesktop(desktop);
-  rmSync(root, { recursive: true, force: true });
-});
+test.beforeEach(async ({ page: current }) => { page = current; });
 
 async function createYear() {
   await page.getByRole('button', { name: 'I understand' }).click();
@@ -239,7 +217,7 @@ test('a page change commits immediately and moves only incoming content when nat
   })).toBe(true);
 });
 
-test('native snapshots use separate page and activity scopes when Electron supports them', async () => {
+test('native snapshots use separate page and activity scopes when Chromium supports them', async () => {
   await createYear();
   await page.evaluate(async () => {
     const state = await window.swcc.getState();
@@ -280,7 +258,7 @@ test('native snapshots use separate page and activity scopes when Electron suppo
     });
     return true;
   });
-  test.skip(!instrumented, 'This Electron renderer does not expose native view transitions.');
+  test.skip(!instrumented, 'This Chromium renderer does not expose native view transitions.');
 
   await page.getByRole('navigation').getByRole('button', { name: 'Development plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Development plan', exact: true })).toBeVisible();

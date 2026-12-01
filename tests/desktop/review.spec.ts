@@ -92,7 +92,7 @@ for (const rejected of [false, true]) test(`reader activation ${rejected ? 'reje
   await expect(page.getByRole('button', { name: 'Retry review tracking', exact: true })).toHaveCount(0);
 });
 
-test('local real PDF display checks only visited pages; jumps, years and restart retain honest progress', async () => {
+test('local real PDF display checks only visited pages; jumps, years and restart retain honest progress', { tag: '@packaged' }, async () => {
   const remoteRequests: string[] = [];
   page.on('request', request => { if (/^https?:/.test(request.url())) remoteRequests.push(request.url()); });
   await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
@@ -141,7 +141,7 @@ test('local real PDF display checks only visited pages; jumps, years and restart
   expect(remoteRequests).toEqual([]);
 });
 
-test('classic scrollbars do not repeatedly hide a rendered PDF page', async () => {
+test('classic scrollbars do not repeatedly hide a rendered PDF page', { tag: '@packaged' }, async () => {
   await page.addStyleTag({ content: '.pdf-viewport::-webkit-scrollbar { width: 16px; height: 16px; }' });
   await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(element => {
     const viewport = element as HTMLElement;

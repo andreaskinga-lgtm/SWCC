@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
 import { nativeApplicationIcon } from './native-application-icon.js';
 
-test('packaged application exposes the olive and white sprout through the OS icon service', async ({}, testInfo) => {
+test('packaged application exposes the olive and white sprout through the OS icon service', { tag: '@packaged' }, async ({}, testInfo) => {
   test.skip(!process.env.SWCC_PACKAGED_EXECUTABLE, 'Requires a packaged SWCC application; not installed-upgrade acceptance.');
   const executable = resolve(process.env.SWCC_PACKAGED_EXECUTABLE!);
   const icon = nativeApplicationIcon(process.platform === 'darwin' ? resolve(executable, '../../..') : executable);

@@ -105,13 +105,14 @@ test('backup progress IPC rejection is visible and retry resumes monitoring with
   await dismissActionFeedback(page);
 });
 
-test('C backup screen creates a real full archive after flushing drafts; quiet status survives restart and later changes', async () => {
+test('C backup screen creates a real full archive after flushing drafts; quiet status survives restart and later changes', { tag: ['@smoke', '@packaged'] }, async () => {
   await expect(page.getByRole('heading', { name: 'Your records stay on this device.' })).toBeVisible();
   await page.getByRole('button', { name: 'I understand' }).click();
   await page.getByLabel('New package year').fill('2024');
   await page.getByLabel('New package year').press('Enter');
   await navigate('Self-assessment');
   await page.getByLabel('Strengths').fill('Draft committed before backup');
+  await expect(page.getByLabel('Strengths')).toHaveValue('Draft committed before backup');
   await navigate('Backup and restore');
   await expect(page.getByRole('status', { name: 'Backup status' })).toContainText('No successful full backup');
   await expect(page.getByRole('heading', { name: 'Restore all years' })).toBeVisible();
