@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import yauzl from 'yauzl';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Writable } from 'node:stream';
+import Database from 'better-sqlite3';
 import { openApplication } from '../src/main/data/application.js';
 import type { Result } from '../src/shared/application.js';
 
@@ -108,16 +109,16 @@ test('annual portfolio warns for drafts and archives complete forms and original
   expect(suggested).toBe('CCP-2024-portfolio.zip');
   const zip = await contents(destination);
   expect([...zip.keys()].sort()).toEqual([
-    'CCP-2024-forms.pdf', 'evidence-index.txt', 'evidence/E1/café.txt', 'evidence/E2/café.txt', 'manifest.json',
+    'CCP-2024-forms.pdf', 'evidence-index.txt', 'evidence/E1/café.txt', 'evidence/E2/café (2).txt', 'manifest.json',
   ]);
-  for (const path of ['evidence/E1/café.txt', 'evidence/E2/café.txt']) expect(zip.get(path)).toEqual(original);
+  for (const path of ['evidence/E1/café.txt', 'evidence/E2/café (2).txt']) expect(zip.get(path)).toEqual(original);
   const manifest = JSON.parse(zip.get('manifest.json')!.toString());
   expect(manifest).toMatchObject({
     kind: 'portfolio', archiveVersion: 1, year: 2024, createdAt: '2026-10-31T12:00:00.000Z',
     sourceSetId: 'swcc-supplied-2018-2026-v1', contentRevision: pkg.contentRevision,
     attachments: [
       { ref: 'E1', activityRef: 'A1', originalName: 'café.txt', importedAt: imported.attachment.importedAt },
-      { ref: 'E2', activityRef: 'A2', originalName: 'café.txt' },
+      { ref: 'E2', activityRef: 'A2', originalName: 'café (2).txt' },
     ],
   });
   expect(manifest.files.map((file: { path: string }) => file.path).sort()).toEqual([...zip.keys()].filter(path => path !== 'manifest.json').sort());
@@ -131,7 +132,7 @@ test('annual portfolio warns for drafts and archives complete forms and original
   expect(index).toContain('A1');
   expect(index).toContain('A2');
   expect(index).toContain('evidence/E1/café.txt');
-  expect(index).toContain('evidence/E2/café.txt');
+  expect(index).toContain('evidence/E2/café (2).txt');
   expect(index).not.toContain('Apply the shared learning');
   const pdf = await getDocument({ data: new Uint8Array(zip.get('CCP-2024-forms.pdf')!), useSystemFonts: true }).promise;
   const direct = await getDocument({ data: new Uint8Array(readFileSync(formsDestination)), useSystemFonts: true }).promise;
@@ -168,6 +169,8 @@ test('annual portfolio warns for drafts and archives complete forms and original
     expect(text).not.toMatch(/\b[AGE][12]\b|Linked goals|No linked goal|\(continued\)|Planned/u);
     expect(text.replace(/\s/gu, '')).toContain('https://example.org/G99/A98/E97');
     expect(text).toContain('E55 authored evidence.');
+    expect(text).toContain('café.txt');
+    expect(text).toContain('café (2).txt');
     expect(text.match(/G55 First goal/g)).toHaveLength(2);
     expect(text.match(/A55 Shared workshop/g)).toHaveLength(1);
     expect(text.match(/STRENGTHS-END/g)).toHaveLength(1);
@@ -178,11 +181,13 @@ test('annual portfolio warns for drafts and archives complete forms and original
   });
 });
 
-test('original awkward and reserved filenames become portable while duplicate and accented names retain their metadata and bytes', async () => {
+test('assigned safe filenames agree exactly in evidence, forms, portfolio metadata, index and archive paths', async () => {
   const root = storage();
   const destination = resolve(storage(), 'CCP-2024-portfolio.zip');
   let selected = '';
-  const app = openApplication(root, {}, undefined, { chooseFile: async () => selected }, templates, undefined, undefined,
+  const formsDestination = resolve(storage(), 'assigned.pdf');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => selected },
+    { ...templates, chooseDestination: async () => formsDestination }, undefined, undefined,
     { chooseDestination: async () => destination });
   apps.push(app);
   let pkg = value(await app.operations.createYear(2024));
@@ -191,6 +196,8 @@ test('original awkward and reserved filenames become portable while duplicate an
   }));
   const names = ['CON.txt', 'aux.txt', 'COM1.report.txt', 'LPT¹.csv', 'NUL .txt', ' .hidden.txt',
     'résumé.txt', 're\u0301sume\u0301.txt', 'bad<>:"\\|?*\u0001.txt', 'hidden\u0085\u202e.txt', `${'.'.repeat(235)}.txt`, 'CON.txt'];
+  const expected = ['_CON.txt', '_aux.txt', '_COM1.report.txt', '_LPT¹.csv', '_NUL.txt', 'hidden.txt',
+    'résumé.txt', 'résumé (2).txt', 'bad_________.txt', 'hidden__.txt', 'evidence.txt', '_CON (2).txt'];
   for (const [index, name] of names.entries()) {
     const directory = resolve(root, `input-${index}`);
     mkdirSync(directory);
@@ -200,16 +207,20 @@ test('original awkward and reserved filenames become portable while duplicate an
       packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
     }));
     if (imported.cancelled) throw new Error('Unexpected cancellation');
+    expect(imported.attachment.originalName).toBe(expected[index]);
+    expect(readFileSync(selected, 'utf8')).toBe(`original-${index}`);
     pkg = imported.package;
   }
+  expect(value(await app.operations.getEvidence(pkg.id)).map(entry => entry.originalName)).toEqual(expected);
+  value(await app.operations.exportForms({ packageId: pkg.id, confirmDraft: true }));
   value(await app.operations.exportPortfolio({ packageId: pkg.id, confirmDraft: true }));
   const zip = await contents(destination);
   const manifest = JSON.parse(zip.get('manifest.json')!.toString());
   expect(manifest.attachments).toHaveLength(names.length);
   const archivePaths = new Set<string>();
   for (const [index, attachment] of manifest.attachments.entries()) {
-    expect(attachment.originalName.normalize('NFC')).toBe(names[index].normalize('NFC'));
-    expect(attachment.path).toMatch(new RegExp(`^evidence/E${index + 1}/[^/]+$`));
+    expect(attachment.originalName).toBe(expected[index]);
+    expect(attachment.path).toBe(`evidence/E${index + 1}/${expected[index]}`);
     const name = attachment.path.split('/')[2];
     expect(name).not.toMatch(/[<>:"/\\|?*]|\p{Cc}|\p{Cf}/u);
     expect(name).not.toMatch(/^[. ]|[. ]$/u);
@@ -221,6 +232,44 @@ test('original awkward and reserved filenames become portable while duplicate an
     archivePaths.add(attachment.path);
   }
   expect(archivePaths.size).toBe(names.length);
+  for (const bytes of [readFileSync(formsDestination), zip.get('CCP-2024-forms.pdf')!]) {
+    const pdf = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: true }).promise;
+    try {
+      let text = '';
+      for (let page = 1; page <= pdf.numPages; page++) {
+        text += (await (await pdf.getPage(page)).getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+      }
+      for (const name of expected) expect(text).toContain(name);
+    } finally { await pdf.destroy(); }
+  }
+});
+
+test('portfolio and forms refuse invalid assigned names instead of silently renaming them only at export', async () => {
+  const root = storage();
+  const destination = resolve(storage(), 'portfolio.zip');
+  const source = resolve(root, 'notes.txt');
+  writeFileSync(source, 'evidence bytes');
+  writeFileSync(destination, 'previous complete portfolio');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => source },
+    { ...templates, chooseDestination: async () => destination }, undefined, undefined,
+    { chooseDestination: async () => destination });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Evidence' }));
+  const imported = value(await app.operations.importEvidence({
+    packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+  }));
+  if (imported.cancelled) throw new Error('Unexpected cancellation');
+  const db = new Database(resolve(root, 'dataset/database.sqlite'));
+  try { db.prepare("UPDATE evidence_attachments SET original_filename = 'CON.txt'").run(); }
+  finally { db.close(); }
+  expect(await app.operations.exportPortfolio({ packageId: pkg.id, confirmDraft: true })).toMatchObject({
+    ok: false, error: { code: 'EVIDENCE', message: expect.stringContaining('filename') },
+  });
+  expect(await app.operations.exportForms({ packageId: pkg.id, confirmDraft: true })).toMatchObject({
+    ok: false, error: { code: 'EVIDENCE', message: expect.stringContaining('filename') },
+  });
+  expect(readFileSync(destination, 'utf8')).toBe('previous complete portfolio');
 });
 
 test('portfolio drains admitted evidence writes and prevents concurrent edits, deletions and other archives until publication', async () => {

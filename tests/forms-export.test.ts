@@ -327,7 +327,8 @@ test('annual forms retain only authored narratives and filenames, with natural i
         'Sans preuve ni réflexion', 'Lecture supplémentaire', 'Livre personnel.', 'Prendre du recul.',
         'https://example.org/A99/G98/E97/café']) expect(compact(pdp).split(compact(narrative)), narrative).toHaveLength(2);
       expect(compact(pdp)).not.toContain(compact('Atelier unique.'));
-      expect(compact(pdp).split('E88-A77-G66-présence.txt')).toHaveLength(3);
+      expect(compact(pdp).split('E88-A77-G66-présence.txt')).toHaveLength(2);
+      expect(compact(pdp).split('E88-A77-G66-présence(2).txt')).toHaveLength(2);
       for (const generated of [/\b[AGE][123]\b/u, /Linked goals|No linked goal|\(continued\)/u,
         /Completed|Planned|2024-03-01/u]) {
         expect(sat).not.toMatch(generated);

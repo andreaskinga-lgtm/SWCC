@@ -158,6 +158,64 @@ test('only the explicitly confirmed validated preview replaces all years and kee
   expect(readdirSync(resolve(root, 'restore-staging'))).toEqual(['unrelated']);
 });
 
+test.each(['current', 'legacy'] as const)('%s Full backup/Restore preserves evidence bytes and associations with assigned year-unique names', async version => {
+  const f = await fixture();
+  let pkg = value(await f.operations.openYear(f.pkg.id));
+  pkg = value(await f.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Second activity' }));
+  for (const [index, name] of ['CON.txt', '_con.txt'].entries()) {
+    const source = resolve(f.output, name);
+    writeFileSync(source, `Original source ${index}`);
+    f.evidenceSystem.chooseFile = async () => source;
+    const imported = value(await f.operations.importEvidence({
+      packageId: pkg.id, activityId: pkg.activities[index].id, expectedRevision: pkg.contentRevision,
+    }));
+    if (imported.cancelled) throw new Error('Unexpected cancellation');
+    pkg = imported.package;
+    expect(readFileSync(source, 'utf8')).toBe(`Original source ${index}`);
+  }
+  const assigned = value(await f.operations.getEvidence(pkg.id));
+  expect(assigned.map(entry => entry.originalName)).toEqual(['notes.txt', '_CON.txt', '_con (2).txt']);
+  value(await f.operations.createFullBackup());
+  const files = await contents(f.archive);
+  const manifest = JSON.parse(files.get('manifest.json')!.toString()) as FullBackupManifest;
+  expect(manifest.files.filter(file => file.path.startsWith('evidence/')).map(file => file.path))
+    .toEqual(expect.arrayContaining(assigned.map(entry => expect.stringMatching(new RegExp(`^evidence/2024/${entry.ref}-[\\da-f-]{36}\\.txt$`)))));
+  const snapshot = resolve(f.output, 'names-snapshot.sqlite');
+  writeFileSync(snapshot, files.get('database.sqlite')!);
+  const db = new Database(snapshot);
+  try {
+    expect(db.prepare('SELECT original_filename AS name FROM evidence_attachments ORDER BY reference_number').all())
+      .toEqual(assigned.map(entry => ({ name: entry.originalName })));
+    if (version === 'legacy') {
+      db.exec(`UPDATE evidence_attachments SET original_filename =
+        CASE reference_number WHEN 1 THEN 'notes.txt' WHEN 2 THEN 'CON.txt' ELSE '_con.txt' END`);
+      db.pragma('user_version = 7');
+      manifest.schemaVersion = 7;
+    }
+  } finally { db.close(); }
+  if (version === 'legacy') {
+    const bytes = readFileSync(snapshot);
+    files.set('database.sqlite', bytes);
+    const inventory = manifest.files.find(file => file.path === 'database.sqlite')!;
+    inventory.byteCount = bytes.length;
+    inventory.sha256 = createHash('sha256').update(bytes).digest('hex');
+  }
+  files.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+  await writeZip(f.hostile, files);
+  f.select();
+  const archiveBefore = readFileSync(f.hostile);
+  const inspected = value(await f.operations.inspectFullBackup());
+  if (inspected.cancelled) throw new Error('Unexpected cancellation');
+  value(await f.operations.replaceFullDataset({ previewId: inspected.preview.id, confirmed: true }));
+  expect(value(await f.operations.getEvidence(pkg.id))).toEqual(assigned);
+  expect(value(await f.operations.openYear(pkg.id)).activities).toEqual(pkg.activities);
+  expect(readFileSync(f.hostile)).toEqual(archiveBefore);
+  f.app.close(); apps.splice(apps.indexOf(f.app), 1);
+  const reopened = openApplication(f.root);
+  apps.push(reopened);
+  expect(value(await reopened.operations.getEvidence(pkg.id))).toEqual(assigned);
+});
+
 function restarted(root: string, archive: string, boundary = '', mode = 'read') {
   return spawnSync(process.execPath, ['tests/restore-process.mjs', root, archive, mode, boundary], {
     env: { ...process.env, TZ: 'Pacific/Honolulu', ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 30_000,
@@ -664,6 +722,7 @@ test.each([
   ['schema mismatch', 'PRAGMA user_version = 999'],
   ['missing metadata', 'DELETE FROM app_metadata'],
   ['unsafe evidence path', "UPDATE evidence_attachments SET managed_path = '../outside.txt'"],
+  ['unsafe assigned filename', "UPDATE evidence_attachments SET original_filename = 'CON.txt'"],
   ['future completion', "UPDATE learning_activities SET status = 'Completed', completion_date = '9999-12-31'"],
 ] as const)('hash-correct database with %s is rejected', async (_kind, sql) => {
   const f = await fixture();

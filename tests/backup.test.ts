@@ -49,13 +49,13 @@ test('a large real evidence inventory cannot publish a backup that the restore m
   try {
     fixture.transaction(() => {
       const insert = fixture.prepare(`INSERT INTO evidence_attachments
-        SELECT ?, package_id, activity_id, ?, original_filename, ?, type, byte_count, sha256, imported_at
+        SELECT ?, package_id, activity_id, ?, ?, ?, type, byte_count, sha256, imported_at
         FROM evidence_attachments WHERE id = ?`);
       for (let reference = 2; reference <= 22_000; reference++) {
         const id = randomUUID();
         const path = `2024/E${reference}-${id}.txt`;
         copyFileSync(template, resolve(root, 'dataset/evidence', path));
-        insert.run(id, reference, path, imported.attachment.id);
+        insert.run(id, reference, `evidence-${reference}.txt`, path, imported.attachment.id);
       }
       fixture.prepare("UPDATE reference_counters SET next_number = 22001 WHERE package_id = ? AND kind = 'E'").run(pkg.id);
     })();
@@ -67,6 +67,31 @@ test('a large real evidence inventory cannot publish a backup that the restore m
   expect(value(await app.operations.getState())).toMatchObject({ lastBackupAt: null, lastBackupRevision: null });
   expect(value(await app.operations.getEvidence(pkg.id))).toHaveLength(22_000);
 }, 120_000);
+
+test('backup refuses unsafe assigned filenames without publishing an unrestorable archive or recording success', async () => {
+  const root = storage();
+  const destination = resolve(storage(), 'backup.zip');
+  const source = resolve(root, 'notes.txt');
+  writeFileSync(source, 'original evidence');
+  writeFileSync(destination, 'previous complete backup');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => source }, undefined,
+    { chooseDestination: async () => destination });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Evidence' }));
+  const imported = value(await app.operations.importEvidence({
+    packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+  }));
+  if (imported.cancelled) throw new Error('Unexpected cancellation');
+  const db = new Database(resolve(root, 'dataset/database.sqlite'));
+  try { db.prepare("UPDATE evidence_attachments SET original_filename = 'CON.txt'").run(); }
+  finally { db.close(); }
+  expect(await app.operations.createFullBackup()).toMatchObject({
+    ok: false, error: { code: 'EVIDENCE', message: expect.stringContaining('filename') },
+  });
+  expect(readFileSync(destination, 'utf8')).toBe('previous complete backup');
+  expect(value(await app.operations.getState())).toMatchObject({ lastBackupAt: null, lastBackupRevision: null });
+});
 
 test('backup waits for admitted evidence imports and rejects concurrent edits and deletion until publication', async () => {
   const root = storage();

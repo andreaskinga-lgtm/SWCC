@@ -10,6 +10,7 @@ import type { storageLayout } from '../data/storage.js';
 import { generateAnnualForms } from './forms.js';
 import type { AnnualFormsSnapshot, FormsSystem } from './forms.js';
 import { exportDestination } from './destination.js';
+import { validateEvidenceNames } from '../data/evidence-names.js';
 
 export interface PortfolioSystem {
   chooseDestination: (suggestedName: string) => Promise<string | null>;
@@ -18,22 +19,6 @@ export interface PortfolioSystem {
 export interface PortfolioSnapshot extends AnnualFormsSnapshot {
   dataRevision: number;
   evidenceFiles: { attachment: EvidenceAttachment; managedPath: string }[];
-}
-
-function portableName(originalName: string, type: string): string {
-  let stem = originalName.normalize('NFC');
-  if (stem.toLowerCase().endsWith(`.${type}`)) stem = stem.slice(0, -type.length - 1);
-  stem = stem.replace(/[<>:"/\\|?*]|\p{Cc}|\p{Cf}/gu, '_').replace(/^[. ]+|[. ]+$/gu, '');
-  if (!stem) stem = 'evidence';
-  const device = stem.normalize('NFKC').split('.')[0].trim();
-  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$|CLOCK\$)$/iu.test(device)) stem = `_${stem}`;
-  const budget = 180 - Buffer.byteLength(`.${type}`);
-  let bounded = '';
-  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(stem)) {
-    if (Buffer.byteLength(bounded + segment) > budget) break;
-    bounded += segment;
-  }
-  return `${bounded.replace(/[. ]+$/gu, '') || 'evidence'}.${type}`;
 }
 
 export async function exportAnnualPortfolio(
@@ -57,6 +42,8 @@ export async function exportAnnualPortfolio(
   const partial = join(directory, `.swcc-portfolio-${randomUUID()}.partial`);
   try {
     signal.throwIfAborted();
+    try { validateEvidenceNames(snapshot.evidenceFiles.map(file => file.attachment)); }
+    catch (error) { fail('EVIDENCE', error instanceof Error ? error.message : String(error)); }
     if ((await lstat(paths.evidence)).isSymbolicLink()) fail('EVIDENCE', 'Repair the symbolic-linked managed evidence directory before exporting.');
     const evidence: { attachment: EvidenceAttachment; path: string; sourcePath: string }[] = [];
     for (const { attachment, managedPath } of snapshot.evidenceFiles) {
@@ -74,8 +61,7 @@ export async function exportAnnualPortfolio(
       } catch (error) {
         fail('EVIDENCE', `${attachment.ref} cannot be included: ${error instanceof Error ? error.message : String(error)}. Replace or remove this entry; no bytes were omitted.`);
       }
-      const safeName = portableName(attachment.originalName, attachment.type);
-      evidence.push({ attachment, path: `evidence/${attachment.ref}/${safeName}`, sourcePath: join(paths.evidence, managedPath) });
+      evidence.push({ attachment, path: `evidence/${attachment.ref}/${attachment.originalName}`, sourcePath: join(paths.evidence, managedPath) });
     }
     phase('generating');
     const forms = await generateAnnualForms(snapshot, templates, fail);
