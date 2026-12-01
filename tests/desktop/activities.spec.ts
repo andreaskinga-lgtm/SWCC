@@ -709,7 +709,7 @@ test('latest rapid activity and page intents cancel stale native callbacks witho
   await expect(page.getByRole('button', { name: 'Select activity A2', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('article', { name: 'Activity editor A2', exact: true })).toBeVisible();
 
-  const review = page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true });
+  const review = page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true });
   const assessment = page.getByRole('navigation').getByRole('button', { name: 'Self-assessment', exact: true });
   await review.click();
   await expect(review).toBeEnabled();

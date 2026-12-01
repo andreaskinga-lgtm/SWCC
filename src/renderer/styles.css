@@ -136,12 +136,26 @@ textarea { resize: vertical; line-height: 1.6; }
 .map-checklist ul { padding: 0; list-style: none; }
 .map-checklist li { border-bottom: 1px solid #d7deca; padding: 15px 0; }
 .map-checklist small { display: block; color: var(--muted); }
-.annual-step-list { padding: 0; list-style: none; }
-.annual-step-heading { display: flex; align-items: center; gap: 11px; }
-.step-number { display: inline-grid; place-items: center; background: var(--leaf); border-radius: 7px; width: 27px; height: 27px; font-size: 12px; }
+.annual-step-list { display: grid; gap: 12px; padding: 0; list-style: none; }
+.map-checklist .annual-step { padding: 0; border: 0; min-width: 0; }
+.annual-step-card {
+  display: block; width: 100%; min-width: 0; padding: 16px; border: 1px solid #bac6a7;
+  border-radius: 10px; background: white; color: #303b25; text-align: left;
+  font-size: 13px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere;
+}
+.annual-step-card:hover:not(:disabled) { background: #e8eddd; filter: none; }
+.annual-step-card:focus-visible { outline: 3px solid #986621; outline-offset: 3px; }
+.annual-step-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; }
+.annual-step-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: bold; color: #775016; }
+.annual-step-status.ready { color: var(--accent); }
+.annual-step-status svg, .annual-step-action svg { flex: 0 0 auto; }
+.annual-step-title { display: block; margin-bottom: 8px; font-size: 15px; line-height: 1.4; }
+.annual-step-detail { display: block; font-size: 12px; color: var(--muted); }
+.annual-step-missing { display: block; font-size: 12px; }
+.annual-step-missing > span { display: block; margin-top: 5px; }
+.annual-step-action { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid #e0e6d7; padding-top: 10px; margin-top: 12px; color: var(--accent); font-weight: bold; }
 .map-checklist .workflow-missing { padding-left: 18px; margin: 12px 0; list-style: circle; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .map-checklist .workflow-missing li { border: 0; padding: 3px 0; }
-.annual-step > p { font-size: 12px; }
 .package-status { display: inline-block; border: 1px solid #bac6a7; border-radius: 15px; padding: 5px 12px; font-size: 12px; }
 .declaration-card { border-top: 1px solid #d7deca; padding-top: 20px; margin: 20px 0; overflow-wrap: anywhere; }
 .declaration-card h3 { font-size: 15px; margin-top: 0; }

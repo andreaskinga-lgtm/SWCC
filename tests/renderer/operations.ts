@@ -1,7 +1,7 @@
 import { SOURCE_SET_ID } from '../../src/shared/application.js';
 import type { AppState, DesktopOperations, Result, YearPackage } from '../../src/shared/application.js';
 import { reviewReadiness } from '../../src/shared/review.js';
-import type { ReviewState } from '../../src/shared/review.js';
+import type { ReviewProgress, ReviewState } from '../../src/shared/review.js';
 import { evaluateWorkflow } from '../../src/shared/workflow.js';
 
 declare global {
@@ -15,6 +15,7 @@ interface FixtureState {
   records: YearPackage[];
   selectedId: string | null;
   acknowledgedAt: string | null;
+  reviewProgress?: Record<string, ReviewProgress>;
 }
 
 // Only renderer interactions are simulated here. Persistence, IPC and native behavior stay in desktop tests.
@@ -46,7 +47,7 @@ export function rendererOperations(): DesktopOperations {
     return {
       years: data.records.map(pkg => ({
         id: pkg.id, year: pkg.year, contentRevision: pkg.contentRevision,
-        status: evaluateWorkflow(pkg, { visitedPages: [], resourcesLaunchedAt: null }).status,
+        status: evaluateWorkflow(pkg, data.reviewProgress?.[pkg.id] ?? { visitedPages: [], resourcesLaunchedAt: null }).status,
       })),
       selectedPackage: data.records.find(pkg => pkg.id === data.selectedId) ?? null,
       acknowledgedAt: data.acknowledgedAt, schemaVersion: 1,
@@ -58,13 +59,23 @@ export function rendererOperations(): DesktopOperations {
     record(id);
     const existing = reviews.get(id);
     if (existing) return existing;
-    const progress = { visitedPages: [], resourcesLaunchedAt: null };
+    const progress = data.reviewProgress?.[id] ?? { visitedPages: [], resourcesLaunchedAt: null };
     const initial: ReviewState = {
       ...progress, packageId: id, documentId: 'ethics-2018', page: 1, offset: 0, zoom: 100,
       reviewRevision: 0, resourcesAvailable: false, readiness: reviewReadiness(progress),
     };
     reviews.set(id, initial);
     return initial;
+  }
+  function saveReview(current: ReviewState) {
+    current.readiness = reviewReadiness(current);
+    current.reviewRevision++;
+    data.reviewProgress ??= {};
+    data.reviewProgress[current.packageId] = {
+      visitedPages: current.visitedPages, resourcesLaunchedAt: current.resourcesLaunchedAt,
+    };
+    persist();
+    return ok(current);
   }
   return {
     getOutputFolder: unexpected('getOutputFolder'),
@@ -134,6 +145,16 @@ export function rendererOperations(): DesktopOperations {
     },
     getEvidence: async () => ok([]),
     getReview: async id => ok(review(id)),
+    recordReviewVisits: async ({ packageId, pages }) => {
+      const current = review(packageId);
+      current.visitedPages = [...new Set([...current.visitedPages, ...pages])];
+      return saveReview(current);
+    },
+    launchReviewResources: async id => {
+      const current = review(id);
+      current.resourcesLaunchedAt = now;
+      return saveReview(current);
+    },
     saveReviewPosition: async position => {
       const current = review(position.packageId);
       Object.assign(current, position);
@@ -155,9 +176,8 @@ export function rendererOperations(): DesktopOperations {
     deleteActivity: unexpected('deleteActivity'),
     deleteYear: unexpected('deleteYear'), getWorkflow: unexpected('getWorkflow'),
     getPlanReadiness: unexpected('getPlanReadiness'),
-    recordDeclaration: unexpected('recordDeclaration'), recordReviewVisits: unexpected('recordReviewVisits'),
+    recordDeclaration: unexpected('recordDeclaration'),
     resetReviewSection: unexpected('resetReviewSection'), resetReviewResources: unexpected('resetReviewResources'),
-    launchReviewResources: unexpected('launchReviewResources'),
     importEvidence: unexpected('importEvidence'), replaceEvidence: unexpected('replaceEvidence'),
     removeEvidence: unexpected('removeEvidence'), previewEvidence: unexpected('previewEvidence'),
     openEvidence: unexpected('openEvidence'), createFullBackup: unexpected('createFullBackup'),

@@ -337,7 +337,7 @@ test('explicit restart flushes pending draft and review input and installs reope
   expect(await page.evaluate(() => window.swcc.getState()))
     .toMatchObject({ ok: true, value: { selectedPackage: { strengths: 'Draft flushed before installer handoff' } } });
   expect(updaterCallTypes()).toEqual(['check', 'download', 'install']);
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.locator('canvas')).toBeVisible();
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await page.evaluate(() => window.swcc.restartToUpdate());
@@ -352,7 +352,7 @@ for (const kind of ['draft', 'review'] as const) test(`failed ${kind} saves bloc
   await openUpdates('available');
   await readyUpdate();
   await createPackage();
-  await page.getByRole('navigation').getByRole('button', { name: kind === 'draft' ? 'Self-assessment' : 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: kind === 'draft' ? 'Self-assessment' : 'Standards Review', exact: true }).click();
   if (kind === 'review') await expect(page.locator('canvas')).toBeVisible();
   storageFixture(kind === 'draft' ? 'true' : 'review-position-fail');
   if (kind === 'draft') await page.getByLabel('Strengths').fill('Retained after a blocked restart');

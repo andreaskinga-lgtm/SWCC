@@ -185,7 +185,7 @@ function storageFailure(failing: boolean | string) {
   });
 
   test('failed real review flush blocks inspection and retains the actually displayed page until retry', async () => {
-    await navigate('Review');
+    await navigate('Standards Review');
     storageFailure('review-fail');
     await desktop.evaluate(({ app, BrowserWindow }) => { app.focus({ steal: true }); BrowserWindow.getAllWindows()[0].focus(); });
     await page.getByLabel('Physical PDF page', { exact: true }).fill('2');
@@ -331,7 +331,7 @@ test('restoring the same selected ID refreshes both writing and remembered reade
   await expectDismissedFeedback('Full backup saved');
   await navigate('Self-assessment');
   await page.getByLabel('Strengths').fill('Current same-ID strengths to replace');
-  await navigate('Review');
+  await navigate('Standards Review');
   await page.getByLabel('Physical PDF page', { exact: true }).fill('2');
   await page.getByLabel('Physical PDF page', { exact: true }).press('Enter');
   await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 2', exact: true })).toBeVisible();
@@ -342,7 +342,7 @@ test('restoring the same selected ID refreshes both writing and remembered reade
   await expectDismissedFeedback('All years restored');
   await navigate('Self-assessment');
   await expect(page.getByLabel('Strengths')).toHaveValue('Archived same-ID strengths');
-  await navigate('Review');
+  await navigate('Standards Review');
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('1');
 });
 

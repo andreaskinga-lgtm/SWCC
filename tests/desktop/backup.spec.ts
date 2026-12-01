@@ -205,7 +205,7 @@ test('failed real reader writes block backup navigation until retained review pr
   await page.getByRole('button', { name: 'I understand' }).click();
   await page.getByLabel('New package year').fill('2024');
   await page.getByLabel('New package year').press('Enter');
-  await navigate('Review');
+  await navigate('Standards Review');
   await desktop.evaluate(({ app, BrowserWindow }) => {
     app.focus({ steal: true });
     BrowserWindow.getAllWindows()[0].focus();
@@ -247,7 +247,7 @@ test('test cleanup closes a reader with retained disk-full writes within two sec
   await page.getByRole('button', { name: 'I understand' }).click();
   await page.getByLabel('New package year').fill('2024');
   await page.getByLabel('New package year').press('Enter');
-  await navigate('Review');
+  await navigate('Standards Review');
   await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
   storageFailure('review-fail');
   await desktop.evaluate(({ app, BrowserWindow }) => {

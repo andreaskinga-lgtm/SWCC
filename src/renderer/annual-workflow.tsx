@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Check, ChevronRight, CircleAlert } from 'lucide-react';
 import type { YearPackage } from '../shared/application.js';
 import { dateWarning } from '../shared/application.js';
 import { ANNUAL_STEPS } from '../shared/workflow.js';
@@ -7,7 +8,7 @@ import { Dialog } from './assessment-screen.js';
 import { formsExportWarnings } from '../shared/forms.js';
 import { useActionFeedback } from './action-feedback.js';
 
-const labels = { review: 'Review', assessment: 'Self-assessment', plan: 'Development plan' };
+const labels = { review: 'Standards Review', assessment: 'Self-assessment', plan: 'Development plan' };
 export function AnnualWorkflowPanel({ pkg, workflow, busy, navigate, declare, exportForms, exportPortfolio }: {
   pkg: YearPackage; workflow: AnnualWorkflow; busy: boolean;
   navigate: (step: AnnualStep) => void; declare: () => void; exportForms: () => void;
@@ -16,15 +17,29 @@ export function AnnualWorkflowPanel({ pkg, workflow, busy, navigate, declare, ex
   return <aside className="map-checklist" aria-label="Annual workflow">
     <h2>Annual progress</h2>
     <span className="package-status" role="status" aria-label="Annual package status">{workflow.status}</span>
-    <ol className="annual-step-list">{ANNUAL_STEPS.map((step, index) => {
+    <ol className="annual-step-list" aria-label="Annual steps">{ANNUAL_STEPS.map((step, index) => {
       const feedback = workflow.steps[step];
+      const StatusIcon = feedback.ready ? Check : CircleAlert;
       return <li className="annual-step" key={step}>
-        <div className="annual-step-heading"><span className="step-number">{index + 1}</span>
-          <button className="text-button" disabled={busy} onClick={() => navigate(step)}>{labels[step]}</button></div>
-        <span className={`readiness-status ${feedback.ready ? 'ready' : ''}`} role="status" aria-label={`Step ${index + 1} readiness`}>{feedback.ready ? 'Complete' : 'Incomplete'}</span>
-        {feedback.missing.length ? <ul className="workflow-missing" aria-label={`Step ${index + 1} missing items`}>
-          {feedback.missing.map(item => <li key={item}>{item}</li>)}
-        </ul> : null}
+        <button type="button" className="annual-step-card" disabled={busy} onClick={() => navigate(step)}
+          aria-labelledby={`annual-step-${step}`}
+          aria-describedby={`annual-step-${step}-status annual-step-${step}-detail${feedback.missing.length ? ` annual-step-${step}-missing` : ''}`}>
+          <span className="annual-step-top"><span>Step {index + 1}</span>
+            <span className={`annual-step-status ${feedback.ready ? 'ready' : ''}`} id={`annual-step-${step}-status`}
+              role="status" aria-label={`Step ${index + 1} readiness`}>
+              <StatusIcon size={15} aria-hidden="true" />{feedback.ready ? 'Complete' : 'Incomplete'}
+            </span>
+          </span>
+          <strong className="annual-step-title" id={`annual-step-${step}`}>{labels[step]}</strong>
+          <span className="annual-step-detail" id={`annual-step-${step}-detail`}>{feedback.missing.length
+            ? `${feedback.missing.length} missing ${feedback.missing.length === 1 ? 'requirement' : 'requirements'}`
+            : 'All requirements met'}</span>
+          {feedback.missing.length ? <span className="annual-step-missing" id={`annual-step-${step}-missing`}
+            role="list" aria-label={`Step ${index + 1} missing items`}>
+            {feedback.missing.map(item => <span role="listitem" key={item}>{item}</span>)}
+          </span> : null}
+          <span className="annual-step-action">Open section<ChevronRight size={17} aria-hidden="true" /></span>
+        </button>
       </li>;
     })}</ol>
     <section className="declaration-card"><h3>External renewal declaration</h3>

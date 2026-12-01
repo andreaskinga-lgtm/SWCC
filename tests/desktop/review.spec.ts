@@ -50,7 +50,7 @@ test.beforeEach(async () => {
   await page.getByLabel('New package year').fill('2026');
   await page.getByLabel('New package year').press('Enter');
   await expect(page.getByRole('heading', { name: 'Year overview' })).toBeVisible();
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
 });
 test.afterEach(async () => {
   if (desktop) await closeDesktop(desktop);
@@ -126,15 +126,15 @@ test('local real PDF display checks only visited pages; jumps, years and restart
   await page.getByRole('button', { name: 'All years', exact: true }).click();
   await page.getByLabel('New package year').fill('2025');
   await page.getByLabel('New package year').press('Enter');
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
   expect((await review()).visitedPages).not.toContain(48);
   await page.getByLabel('Year package').selectOption({ label: '2026' });
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('48');
   await desktop.close();
   await launch();
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('48');
   expect((await review()).zoom).toBe(125);
   expect((await review()).visitedPages).toEqual(expect.arrayContaining([11, 12, 13, 14, 15, 48]));
@@ -270,7 +270,7 @@ test('browser failure stays unchecked; explicit main-process launch and reset pe
   expect((await review()).reviewRevision).toBe(revision + 1);
   await desktop.close();
   await launch();
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   expect((await review()).resourcesLaunchedAt).toBeNull();
   expect((await review()).reviewRevision).toBe(revision + 1);
 });
@@ -295,7 +295,7 @@ test('keyboard review navigation reflows narrowly and remembers the actual scrol
   });
   expect(persisted).toBeCloseTo(offset, 3);
   await page.getByRole('button', { name: 'Open 2026', exact: true }).click();
-  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.locator('canvas')).toBeVisible();
   expect(await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => root.scrollTop)).toBeCloseTo(160, 0);
   await page.setViewportSize({ width: 620, height: 800 });
