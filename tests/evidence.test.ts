@@ -50,7 +50,7 @@ test('imported evidence survives source movement and is readable plan evidence',
   }));
   pkg = value(await operations.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Consultation',
-    goalIds: [pkg.goals[0].id], status: 'Completed', completionDate: '2024-06-10',
+    goalIds: [pkg.goals[0].id],
     applicationToPractice: 'I changed my consultation approach.',
   }));
   const activityId = pkg.activities[0].id;
@@ -61,7 +61,7 @@ test('imported evidence survives source movement and is readable plan evidence',
     data: value(await operations.getState()).dataRevision,
   };
   expect(value(await operations.getPlanReadiness(pkg.id)).missing).toContain(
-    'A1 needs evidence notes, a valid link, or a readable evidence file.',
+    'A1 needs evidence notes or a readable evidence file.',
   );
 
   const imported = value(await operations.importEvidence({
@@ -502,7 +502,7 @@ test('missing and corrupt evidence can be repaired and removed without recycling
   }));
   pkg = value(await operations.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Complete consultation',
-    goalIds: [pkg.goals[0].id], status: 'Completed', completionDate: '2024-06-10',
+    goalIds: [pkg.goals[0].id],
     applicationToPractice: 'I changed my consultation practice.',
   }));
   const activityId = pkg.activities[0].id;
@@ -518,9 +518,13 @@ test('missing and corrupt evidence can be repaired and removed without recycling
   const originalPath = managedPaths.at(-1)!;
   const dataRevision = value(await operations.getState()).dataRevision;
   rmSync(originalPath);
+  mkdirSync(originalPath);
+  expect(value(await operations.getEvidence(pkg.id))).toMatchObject([{ id: original.id, integrity: 'unreadable' }]);
+  expect(value(await operations.getPlanReadiness(pkg.id)).ready).toBe(false);
+  rmSync(originalPath, { recursive: true });
   expect(value(await operations.getEvidence(pkg.id))).toMatchObject([{ id: original.id, ref: 'E1', integrity: 'missing' }]);
   expect(value(await operations.getPlanReadiness(pkg.id))).toMatchObject({
-    ready: false, missing: expect.arrayContaining(['A1 needs evidence notes, a valid link, or a readable evidence file.']),
+    ready: false, missing: expect.arrayContaining(['A1 needs evidence notes or a readable evidence file.']),
   });
 
   selected = replacementSource;

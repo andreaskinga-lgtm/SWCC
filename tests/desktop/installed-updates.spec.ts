@@ -162,7 +162,7 @@ for (const route of ['builtin', 'manual'] as const) {
       await page.getByRole('navigation').getByRole('button', { name: 'Development plan', exact: true }).click();
       await page.getByRole('button', { name: 'Add activity', exact: true }).click();
       const activity = page.getByRole('dialog', { name: 'Record an activity' });
-      await activity.getByLabel('Activity title').fill('Installed rollout evidence');
+      await activity.getByLabel('Learning Activity/Experience').fill('Installed rollout evidence');
       await activity.getByRole('button', { name: 'Save activity', exact: true }).click();
       const evidencePath = join(output, 'owned-evidence.png');
       writeFileSync(evidencePath, evidenceBytes);

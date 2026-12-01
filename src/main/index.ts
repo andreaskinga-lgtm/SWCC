@@ -235,7 +235,7 @@ if (startupFailure) {
         'swcc:delete-goal': 'deleteGoal', 'swcc:acknowledge-storage': 'acknowledgeStorage',
         'swcc:create-activity': 'createActivity', 'swcc:update-activity': 'updateActivity',
         'swcc:delete-activity': 'deleteActivity', 'swcc:delete-year': 'deleteYear',
-        'swcc:get-plan-readiness': 'getPlanReadiness', 'swcc:open-evidence-link': 'openEvidenceLink',
+        'swcc:get-plan-readiness': 'getPlanReadiness',
         'swcc:get-evidence': 'getEvidence', 'swcc:import-evidence': 'importEvidence',
         'swcc:replace-evidence': 'replaceEvidence', 'swcc:remove-evidence': 'removeEvidence',
         'swcc:preview-evidence': 'previewEvidence', 'swcc:open-evidence': 'openEvidence',

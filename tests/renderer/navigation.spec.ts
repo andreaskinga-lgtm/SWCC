@@ -26,7 +26,7 @@ test('plain page headings replace slogans while useful prompts and warnings rema
   await expect(page.getByRole('main')).toContainText('Select Add activity');
   await page.getByRole('button', { name: 'Add activity', exact: true }).click();
   const activity = page.getByRole('dialog', { name: 'Record an activity', exact: true });
-  await expect(activity.getByLabel('Activity title', { exact: true })).toBeVisible();
+  await expect(activity.getByLabel('Learning Activity/Experience', { exact: true })).toBeVisible();
   await expect(activity.getByRole('group', { name: 'Linked goals (optional)' })).toBeVisible();
   await expect(activity).not.toContainText('Record it once');
   await activity.getByRole('button', { name: 'Cancel', exact: true }).click();

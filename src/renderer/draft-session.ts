@@ -1,8 +1,7 @@
 import type { Activity, ActivityFields, ApplicationOperations, CreateGoal, Draft, Goal, Result, YearPackage } from '../shared/application.js';
-import { activityDateError } from '../shared/plan.js';
 
 type PendingGoal = Pick<CreateGoal, 'title' | 'description' | 'activityId'>;
-type PendingActivity = Pick<ActivityFields, 'title' | 'description' | 'goalIds'>;
+type PendingActivity = Pick<ActivityFields, 'title' | 'applicationToPractice' | 'goalIds'>;
 
 export interface DraftState {
   record: YearPackage | null;
@@ -105,12 +104,12 @@ export class DraftSession {
     });
     this.scheduleSave();
   }
-  async createActivity(title: string, description: string, goalIds: string[]) {
+  async createActivity(title: string, applicationToPractice: string, goalIds: string[]) {
     if (!this.current.record) throw new Error('Open a year before recording an activity.');
     if (!title.trim()) throw new Error('Enter an activity title before saving.');
     if (this.pendingActivityCreation) throw new Error('Retry the activity already waiting to be saved.');
     this.version++;
-    this.pendingActivityCreation = { title, description, goalIds };
+    this.pendingActivityCreation = { title, applicationToPractice, goalIds };
     this.update({ ...this.current, pendingActivityCreation: this.pendingActivityCreation, ...this.pendingSaveState() });
     await this.flush();
   }
@@ -215,21 +214,12 @@ export class DraftSession {
 
       if (this.activityEdits.size > 0) {
         const [activityId, edit] = this.activityEdits.entries().next().value as [string, ActivityEdit];
-        const validationError = activityDateError(edit.activity);
-        if (validationError) {
-          this.update({
-            ...this.current, status: 'Not saved',
-            error: this.failureReported ? this.current.error : null,
-          });
-          this.explicitRetry = false;
-          throw new Error(validationError);
-        }
         const record = this.current.record;
         this.update({ ...this.current, ...this.pendingSaveState() });
-        const { title, description, status, completionDate, evidenceDescription, evidenceLinks, applicationToPractice, goalIds } = edit.activity;
+        const { title, evidenceDescription, applicationToPractice, goalIds } = edit.activity;
         const saved = await this.savedResult(() => this.operations.updateActivity({
           packageId: record.id, expectedRevision: record.contentRevision, activityId,
-          title, description, status, completionDate, evidenceDescription, evidenceLinks, applicationToPractice, goalIds,
+          title, evidenceDescription, applicationToPractice, goalIds,
         }));
         if (this.activityEdits.get(activityId)?.version === edit.version) this.activityEdits.delete(activityId);
         this.applySaved(saved);

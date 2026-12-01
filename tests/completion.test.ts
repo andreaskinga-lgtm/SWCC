@@ -103,7 +103,7 @@ async function readyYear(ops: ApplicationOperations, year: number) {
   pkg = value(await ops.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Reflective practice' }));
   pkg = value(await ops.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Peer consultation', goalIds: [pkg.goals[0].id],
-    status: 'Completed', completionDate: '2024-06-01', evidenceDescription: 'Consultation notes',
+    evidenceDescription: 'Consultation notes',
     applicationToPractice: 'Ask reflective questions.',
   }));
   value(await ops.recordReviewVisits({ packageId: pkg.id, pages: [...new Set([...REVIEW_SECTIONS.flatMap(section => [...section.pages]), 48])] }));
@@ -150,12 +150,8 @@ const changes: Change[] = [
   })) },
   { name: 'plan date', affected: ['plan'], apply: assessment({ planDate: '2024-01-02' }) },
   { name: 'activity title', affected: ['plan'], apply: activityPatch({ title: 'Corrected consultation title' }) },
-  { name: 'activity description', affected: ['plan'], apply: activityPatch({ description: 'More context' }) },
-  { name: 'activity status', affected: ['plan'], apply: activityPatch({ status: 'In Progress' }) },
-  { name: 'activity date', affected: ['plan'], apply: activityPatch({ completionDate: '2024-06-02' }) },
   { name: 'activity links', affected: ['plan'], apply: activityPatch({ goalIds: [] }) },
   { name: 'evidence notes', affected: ['plan'], apply: activityPatch({ evidenceDescription: 'Corrected notes' }) },
-  { name: 'evidence links', affected: ['plan'], apply: activityPatch({ evidenceLinks: ['https://example.org/learning'] }) },
   { name: 'reflection', affected: ['plan'], apply: activityPatch({ applicationToPractice: 'Corrected application' }) },
   { name: 'supplementary activity creation', affected: ['plan'], apply: async (ops, pkg) => value(await ops.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Supplementary reading',

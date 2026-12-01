@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type {
-  Activity, ActivityStatus, ApplicationOperations, EvidenceAttachment, EvidencePreview, Goal, YearPackage,
+  Activity, ApplicationOperations, EvidenceAttachment, EvidencePreview, Goal, YearPackage,
 } from '../shared/application.js';
-import { dateWarning, validDate } from '../shared/application.js';
-import { activityDateError, evaluatePlanReadiness, validEvidenceLink } from '../shared/plan.js';
+import { evaluatePlanReadiness } from '../shared/plan.js';
 import { currentCompletion } from '../shared/workflow.js';
 import type { DraftSession } from './draft-session.js';
 import { DateField, Dialog, GoalCreateDialog, GoalDeleteDialog } from './assessment-screen.js';
@@ -34,7 +33,7 @@ function ActivityCreateDialog({ pkg, session, onClose, onCreated, flushEdits }: 
 }) {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [applicationToPractice, setApplicationToPractice] = useState('');
   const [goalIds, setGoalIds] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
@@ -55,14 +54,14 @@ function ActivityCreateDialog({ pkg, session, onClose, onCreated, flushEdits }: 
     try {
       await flushEdits();
       setSubmitted(true);
-      await session.createActivity(title, description, goalIds);
+      await session.createActivity(title, applicationToPractice, goalIds);
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
   }
   return <Dialog title="Record an activity" onClose={close}>
     <form onSubmit={event => { event.preventDefault(); void save(); }}>
-      <label className="field"><span>Activity title</span><input autoFocus spellCheck aria-label="Activity title" value={title} disabled={pending} onChange={event => setTitle(event.target.value)} /></label>
-      <label className="field"><span>Description (optional - will not be included in exports)</span><textarea aria-label="Activity description (optional - will not be included in exports)" value={description} disabled={pending} onChange={event => setDescription(event.target.value)} /></label>
+      <label className="field"><span>Learning Activity/Experience</span><input autoFocus spellCheck aria-label="Learning Activity/Experience" value={title} disabled={pending} onChange={event => setTitle(event.target.value)} /></label>
+      <label className="field"><span>Application to practice</span><textarea aria-label="Application to practice" value={applicationToPractice} disabled={pending} onChange={event => setApplicationToPractice(event.target.value)} /></label>
       <fieldset className="goal-link-editor"><legend>Linked goals (optional)</legend>
         {pkg.goals.map(goal => <label key={goal.id}><input type="checkbox" disabled={pending} checked={goalIds.includes(goal.id)}
           onChange={event => setGoalIds(event.target.checked ? [...goalIds, goal.id] : goalIds.filter(id => id !== goal.id))} /><span>{goal.ref} {goal.title}</span></label>)}
@@ -83,7 +82,6 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
   flushEdits: () => Promise<void>;
 }) {
   const { showFeedback } = useActionFeedback();
-  const [linksText, setLinksText] = useState(activity.evidenceLinks.join('\n'));
   const [fileBusy, setFileBusy] = useState(false);
   const [preview, setPreview] = useState<EvidencePreview | null>(null);
   const [removing, setRemoving] = useState<EvidenceAttachment | null>(null);
@@ -91,51 +89,16 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
   const [deletingActivity, setDeletingActivity] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const completionDateInput = useRef<HTMLInputElement>(null);
-  const openCompletionPicker = useRef(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => monthForDate(activity.completionDate));
-  const [fallbackCalendarOpen, setFallbackCalendarOpen] = useState(false);
-  const [nativePickerUnavailable, setNativePickerUnavailable] = useState(false);
-  const error = activityDateError(activity);
-  const saveState = session.getSnapshot();
-  const warning = dateWarning(activity.completionDate, pkg.year);
   const attached = evidence.filter(entry => entry.activityId === activity.id);
-  useLayoutEffect(() => {
-    const input = completionDateInput.current;
-    if (input && typeof input.showPicker !== 'function') setNativePickerUnavailable(true);
-    if (!openCompletionPicker.current || activity.status !== 'Completed') return;
-    openCompletionPicker.current = false;
-    if (!input) return;
-    input.focus();
-    try {
-      if (typeof input.showPicker !== 'function') throw new Error('The native date picker is unavailable.');
-      input.showPicker();
-    } catch {
-      setNativePickerUnavailable(true);
-      setCalendarMonth(monthForDate(activity.completionDate));
-      setFallbackCalendarOpen(true);
-    }
-  }, [activity.id, activity.completionDate, activity.status]);
   function reportActionFailure(title: string, failure: unknown, action?: { label: string; onClick: () => void }) {
     const snapshot = session.getSnapshot();
-    if (snapshot.error || snapshot.record?.activities.some(item => activityDateError(item))) return;
+    if (snapshot.error) return;
     showFeedback({
       title,
       message: failure instanceof Error ? failure.message : String(failure),
       kind: 'error',
       ...(action ? { action } : {}),
     });
-  }
-  async function openLink(url: string) {
-    try {
-      await flushEdits();
-      const result = await operations.openEvidenceLink({ packageId: pkg.id, activityId: activity.id, url });
-      if (!result.ok) throw new Error(result.error.message);
-    } catch (failure) {
-      reportActionFailure('Could not open evidence link', failure, {
-        label: 'Try opening link again', onClick: () => void openLink(url),
-      });
-    }
   }
   async function chooseEvidence(evidenceId?: string) {
     setFileBusy(true);
@@ -266,47 +229,11 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
       <button type="button" className="text-button delete-record" disabled={fileBusy} aria-label={`Delete activity ${activity.ref}`}
         onClick={() => { setDeleteError(''); setDeletingActivity(true); }}>Delete</button>
     </div>
-    <label className="field activity-title"><span>Activity title</span><input spellCheck value={activity.title}
+    <label className="field activity-title"><span>Learning Activity/Experience</span><input spellCheck value={activity.title}
       onChange={event => session.editActivity(activity.id, { title: event.target.value })} /></label>
     {!activity.title.trim() && <p className="goal-validation">An activity title is required before saving.</p>}
-    <label className="field"><span>Description <small>(optional - will not be included in exports)</small></span><textarea aria-label="Activity description (optional - will not be included in exports)" rows={3} value={activity.description}
-      onChange={event => session.editActivity(activity.id, { description: event.target.value })} /></label>
-    <div className="activity-dates">
-      <label className="field"><span>Activity status</span><select aria-label="Activity status" value={activity.status}
-      onChange={event => {
-        const status = event.target.value as ActivityStatus;
-        if (status === 'Completed' && activity.status !== 'Completed') openCompletionPicker.current = true;
-        if (status !== 'Completed') setFallbackCalendarOpen(false);
-        session.editActivity(activity.id, { status });
-      }}>
-      {(['Planned', 'In Progress', 'Completed'] as const).map(status => <option key={status}>{status}</option>)}
-    </select></label>
-    {activity.status === 'Completed' && <div className="field completion-date-field">
-      <label htmlFor={`completion-date-${activity.id}`}><span>Completion date</span></label>
-      <input ref={completionDateInput} id={`completion-date-${activity.id}`} type="date" aria-label="Completion date" value={activity.completionDate}
-        onKeyDown={event => { if (event.key === 'Escape') setFallbackCalendarOpen(false); }}
-        onChange={event => {
-          setFallbackCalendarOpen(false);
-          session.editActivity(activity.id, { completionDate: event.target.value });
-        }} />
-      {warning && <small className="warning">{warning}</small>}
-      {nativePickerUnavailable && <button type="button" className="secondary completion-calendar-toggle"
-        aria-label={fallbackCalendarOpen ? 'Close calendar' : 'Open calendar'}
-        aria-expanded={fallbackCalendarOpen} aria-controls={fallbackCalendarOpen ? `completion-calendar-${activity.id}` : undefined}
-        onClick={() => setFallbackCalendarOpen(open => !open)}>
-        {fallbackCalendarOpen ? 'Close calendar' : 'Choose date'}</button>}
-      {fallbackCalendarOpen && <CompletionCalendar id={`completion-calendar-${activity.id}`} value={activity.completionDate} month={calendarMonth}
-      onMonthChange={setCalendarMonth} onSelect={value => {
-        setFallbackCalendarOpen(false);
-        session.editActivity(activity.id, { completionDate: value });
-      }} onClose={() => setFallbackCalendarOpen(false)} />}
-    </div>}
-    </div>
-    {error && <>
-      <p className="goal-validation" role="status">{error}</p>
-      {saveState.status === 'Not saved' && !saveState.error && <button type="button" className="secondary"
-        onClick={() => void session.retry().catch(() => {})}>Retry save</button>}
-    </>}
+    <label className="field narrative"><span>Application to practice</span><textarea aria-label="Application to practice" rows={5} value={activity.applicationToPractice}
+      onChange={event => session.editActivity(activity.id, { applicationToPractice: event.target.value })} /></label>
     <fieldset className="goal-link-editor"><legend>Linked learning goals</legend>
       {pkg.goals.map(goal => <label key={goal.id}><input type="checkbox" checked={activity.goalIds.includes(goal.id)}
         onChange={event => session.editActivity(activity.id, { goalIds: event.target.checked ? [...activity.goalIds, goal.id] : activity.goalIds.filter(id => id !== goal.id) })} />
@@ -314,18 +241,9 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
       <button type="button" className="text-button" onClick={addGoal}>Create and link a goal</button>
       {!activity.goalIds.length && <p>No linked goal · supplementary learning. This activity does not block Step 3.</p>}
     </fieldset>
-    <label className="field narrative"><span>Evidence notes</span><small>Notes or a valid link can satisfy the evidence requirement without a file.</small>
+    <label className="field narrative"><span>Evidence notes</span><small>Describe your evidence here, including any URLs. Nonblank notes or a readable attachment satisfy the evidence requirement.</small>
       <textarea aria-label="Evidence notes" rows={4} value={activity.evidenceDescription}
         onChange={event => session.editActivity(activity.id, { evidenceDescription: event.target.value })} /></label>
-    <label className="field"><span>Evidence links</span><small>One HTTP or HTTPS URL per line. Links open in your browser.</small>
-      <textarea aria-label="Evidence links" rows={3} value={linksText} onChange={event => {
-        setLinksText(event.target.value);
-        session.editActivity(activity.id, { evidenceLinks: event.target.value.split('\n').map(link => link.trim()).filter(Boolean) });
-      }} /></label>
-    <ul className="evidence-link-actions">{activity.evidenceLinks.map((url, index) => <li key={`${index}-${url}`}>
-      <span>{url}</span>{validEvidenceLink(url) ? <button type="button" className="text-button" onClick={() => void openLink(url)} aria-label={`Open evidence link ${index + 1}`}>Open in browser</button>
-        : <small className="goal-validation">Enter a valid HTTP or HTTPS link.</small>}
-    </li>)}</ul>
     <section className="managed-evidence" aria-labelledby={`managed-evidence-title-${activity.id}`}>
       <div className="managed-evidence-heading"><div><h3 id={`managed-evidence-title-${activity.id}`}>Attached evidence files</h3>
         <p>PDF, images, and office or text documents, up to 50 MiB each. Files are copied into SWCC storage.</p></div>
@@ -355,11 +273,9 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
         </article>;
       })}
     </section>
-    <label className="field narrative"><span>Application to practice</span><textarea aria-label="Application to practice" rows={5} value={activity.applicationToPractice}
-      onChange={event => session.editActivity(activity.id, { applicationToPractice: event.target.value })} /></label>
     {preview && <EvidencePreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     {deletingActivity && <Dialog title={`Delete activity ${activity.ref}?`} onClose={() => { if (!deleteBusy) setDeletingActivity(false); }}>
-      <p className="goal-dialog-copy">This permanently deletes {activity.ref}, its evidence files, notes, links, and reflection. Linked goals and other activities are kept.</p>
+      <p className="goal-dialog-copy">This permanently deletes {activity.ref}, its evidence files, notes, and reflection. Linked goals and other activities are kept.</p>
       {deleteError && <p role="alert" className="goal-validation">{deleteError}</p>}
       {session.getSnapshot().status === 'Not saved' && <div className="goal-retry">
         <p>{session.getSnapshot().error || 'Some edits remain unsaved.'}</p>
@@ -375,52 +291,6 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
         <button type="button" disabled={fileBusy} onClick={() => void removeEvidence()}>Remove evidence</button></div>
     </Dialog>}
   </article>;
-}
-
-function monthForDate(value: string) {
-  const date = validDate(value) ? new Date(`${value}T00:00:00`) : new Date();
-  return new Date(date.getFullYear(), date.getMonth(), 1);
-}
-
-function CompletionCalendar({ id, value, month, onMonthChange, onSelect, onClose }: {
-  id: string; value: string; month: Date; onMonthChange: (month: Date) => void; onSelect: (date: string) => void; onClose: () => void;
-}) {
-  const year = month.getFullYear();
-  const monthNumber = month.getMonth();
-  const monthLabel = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  const leadingDays = new Date(year, monthNumber, 1).getDay();
-  const daysInMonth = new Date(year, monthNumber + 1, 0).getDate();
-  const cells: (number | null)[] = [
-    ...Array.from({ length: leadingDays }, () => null),
-    ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
-  ];
-  while (cells.length % 7) cells.push(null);
-  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  return <div id={id} className="completion-calendar" role="group" aria-label="Choose a completion date"
-    onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
-    <div className="completion-calendar-heading">
-      <button type="button" className="secondary" aria-label="Close calendar" onClick={onClose}>Close</button>
-      <button type="button" className="secondary" aria-label="Previous month"
-        onClick={() => onMonthChange(new Date(year, monthNumber - 1, 1))}>‹</button>
-      <strong aria-live="polite">{monthLabel}</strong>
-      <button type="button" className="secondary" aria-label="Next month"
-        onClick={() => onMonthChange(new Date(year, monthNumber + 1, 1))}>›</button>
-    </div>
-    <div className="completion-calendar-grid" role="grid" aria-label={monthLabel}>
-      <div className="completion-calendar-week" role="row">
-        {weekdays.map(day => <span role="columnheader" key={day} aria-label={day}>{day.slice(0, 2)}</span>)}
-      </div>
-      {Array.from({ length: cells.length / 7 }, (_, week) => <div className="completion-calendar-week" role="row" key={week}>
-        {cells.slice(week * 7, week * 7 + 7).map((day, weekday) => {
-          if (!day) return <span aria-hidden="true" key={`empty-${week}-${weekday}`} />;
-          const date = `${year}-${String(monthNumber + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          return <button type="button" role="gridcell" aria-label={new Date(year, monthNumber, day)
-            .toLocaleDateString(undefined, { dateStyle: 'full' })} aria-pressed={value === date} key={date}
-            onClick={() => onSelect(date)}>{day}</button>;
-        })}
-      </div>)}
-    </div>
-  </div>;
 }
 
 export function PlanScreen({ pkg, session, operations, selectedId, select, onSelectActivity, recordRequested, clearRecordRequest, evidence, evidenceError, evidenceLoaded, refreshEvidence, reportError, complete, busy, flushEdits, motionDisabled }: {
@@ -474,7 +344,7 @@ export function PlanScreen({ pkg, session, operations, selectedId, select, onSel
         onAnimationEnd={event => {
           if (isRecordRevealAnimationEnd(event)) setRevealingActivityId(null);
         }} onClick={() => onSelectActivity(item.id)}>
-        <span className="goal-reference">{item.ref}</span><strong>{item.title}</strong><small>{item.status}</small>
+        <span className="goal-reference">{item.ref}</span><strong>{item.title}</strong>
         <small>{item.goalIds.length ? pkg.goals.filter(goal => item.goalIds.includes(goal.id)).map(goal => goal.ref).join(', ') : 'No linked goal · supplementary'}</small>
       </button>)}</div>
       <DateField pkg={pkg} session={session} field="planDate" label="Plan date" />

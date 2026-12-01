@@ -27,7 +27,7 @@ function ActivityLink({ activity, pkg, openActivity }: {
 }) {
   return <button type="button" className="activity-node prototype-activity"
     aria-label={`Open activity ${activity.ref}: ${activity.title}`} onClick={() => openActivity(activity.id)}>
-    <div><span className="goal-reference">{activity.ref}</span><span className="activity-state">{activity.status}</span></div>
+    <div><span className="goal-reference">{activity.ref}</span></div>
     <h3>{activity.title}</h3>
     <span className="goal-link-chips">{pkg.goals.filter(goal => activity.goalIds.includes(goal.id))
       .map(goal => <span key={goal.id}>{goal.ref}</span>)}</span>

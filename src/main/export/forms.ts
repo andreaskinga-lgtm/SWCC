@@ -174,7 +174,7 @@ async function generateForms(snapshot: AnnualFormsSnapshot, system: FormsSystem)
   const activities = pkg.activities.map(activity => ({
     texts: [
       activity.title,
-      [activity.evidenceDescription, ...activity.evidenceLinks,
+      [activity.evidenceDescription,
         ...snapshot.attachments.filter(entry => entry.activityId === activity.id).map(entry => entry.originalName),
       ].filter(text => text.trim()).join('\n'),
       activity.applicationToPractice,
