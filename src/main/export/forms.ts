@@ -10,6 +10,7 @@ import type { FormsExportOutcome } from '../../shared/forms.js';
 import { reviewReadiness } from '../../shared/review.js';
 import type { ReviewProgress } from '../../shared/review.js';
 import { exportDestination } from './destination.js';
+import { validateEvidenceNames } from '../data/evidence-names.js';
 
 export interface FormsSystem {
   chooseDestination(selection: { defaultName: string; defaultPath?: string }): Promise<string | null>;
@@ -104,6 +105,8 @@ export async function exportAnnualForms(snapshot: AnnualFormsSnapshot, dataset: 
 }
 
 export async function generateAnnualForms(snapshot: AnnualFormsSnapshot, system: FormsSystem, fail: Fail) {
+  try { validateEvidenceNames(snapshot.attachments); }
+  catch (error) { fail('EVIDENCE', error instanceof Error ? error.message : String(error)); }
   const broken = snapshot.attachments.find(entry => entry.integrity !== 'readable');
   if (broken) fail('EVIDENCE', `${broken.ref} cannot be included (${broken.integrity}). Replace or remove this evidence entry before retrying. No output was published.`);
   try { return await generateForms(snapshot, system); }
@@ -172,8 +175,7 @@ async function generateForms(snapshot: AnnualFormsSnapshot, system: FormsSystem)
     texts: [
       activity.title,
       [activity.evidenceDescription, ...activity.evidenceLinks,
-        ...snapshot.attachments.filter(entry => entry.activityId === activity.id).map(entry =>
-          entry.originalName.replace(/\p{Cc}|\p{Cf}/gu, character => `\\u{${character.codePointAt(0)!.toString(16)}}`)),
+        ...snapshot.attachments.filter(entry => entry.activityId === activity.id).map(entry => entry.originalName),
       ].filter(text => text.trim()).join('\n'),
       activity.applicationToPractice,
     ],

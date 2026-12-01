@@ -265,7 +265,7 @@ test('replacement cleanup failure preserves the committed E reference and retrie
   expect(readdirSync(resolve(root, 'dataset/evidence/2024'))).toHaveLength(1);
 });
 
-test('identically named files receive distinct E references and retain independent managed bytes', async () => {
+test('identically named files receive assigned filenames and retain independent managed bytes', async () => {
   const root = storage();
   const firstSource = resolve(root, 'first', 'certificate.txt');
   const secondSource = resolve(root, 'second', 'certificate.txt');
@@ -298,7 +298,7 @@ test('identically named files receive distinct E references and retain independe
 
   expect([first.attachment, second.attachment]).toMatchObject([
     { ref: 'E1', originalName: 'certificate.txt', byteCount: 17, integrity: 'readable' },
-    { ref: 'E2', originalName: 'certificate.txt', byteCount: 18, integrity: 'readable' },
+    { ref: 'E2', originalName: 'certificate (2).txt', byteCount: 18, integrity: 'readable' },
   ]);
   expect(second.attachment.id).not.toBe(first.attachment.id);
   for (const attachment of [first.attachment, second.attachment]) {
@@ -306,6 +306,174 @@ test('identically named files receive distinct E references and retain independe
       .toEqual({ ok: true, value: undefined });
   }
   expect(opened).toEqual(['first certificate', 'second certificate']);
+});
+
+test('assigned names normalize before year-wide case-insensitive collisions and skip occupied suffixes without changing sources', async () => {
+  const root = storage();
+  let selected = '';
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => selected });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  for (const title of ['First activity', 'Second activity']) {
+    pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title }));
+  }
+  const names = ['certificate.txt', 'certificate (2).txt', 'CERTIFICATE.TXT', 'CON.txt', '_con.txt'];
+  const expected = ['certificate.txt', 'certificate (2).txt', 'CERTIFICATE (3).txt', '_CON.txt', '_con (2).txt'];
+  for (const [index, name] of names.entries()) {
+    selected = resolve(root, name);
+    writeFileSync(selected, 'Identical contents are allowed');
+    const imported = value(await app.operations.importEvidence({
+      packageId: pkg.id, activityId: pkg.activities[index % 2].id, expectedRevision: pkg.contentRevision,
+    }));
+    if (imported.cancelled) throw new Error('Unexpected cancellation');
+    pkg = imported.package;
+    expect(imported.attachment.originalName).toBe(expected[index]);
+    expect(readFileSync(selected, 'utf8')).toBe('Identical contents are allowed');
+  }
+  expect(value(await app.operations.getEvidence(pkg.id)).map(entry => entry.originalName)).toEqual(expected);
+
+  let other = value(await app.operations.createYear(2025));
+  other = value(await app.operations.createActivity({ packageId: other.id, expectedRevision: other.contentRevision, title: 'Different year' }));
+  selected = resolve(root, 'certificate.txt');
+  const imported = value(await app.operations.importEvidence({
+    packageId: other.id, activityId: other.activities[0].id, expectedRevision: other.contentRevision,
+  }));
+  if (imported.cancelled) throw new Error('Unexpected cancellation');
+  expect(imported.attachment.originalName).toBe('certificate.txt');
+});
+
+test('replacement excludes its own assigned name but avoids normalized names on other activities', async () => {
+  const root = storage();
+  let selected = resolve(root, 'CON.txt');
+  writeFileSync(selected, 'original');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => selected });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  for (const title of ['First', 'Second']) {
+    pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title }));
+  }
+  const first = value(await app.operations.importEvidence({
+    packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+  }));
+  if (first.cancelled) throw new Error('Unexpected cancellation');
+  const second = value(await app.operations.importEvidence({
+    packageId: pkg.id, activityId: pkg.activities[1].id, expectedRevision: first.package.contentRevision,
+  }));
+  if (second.cancelled) throw new Error('Unexpected cancellation');
+  pkg = second.package;
+  for (const [sourceName, expected] of [['CON.txt', '_CON.txt'], ['_con (2).txt', '_con (2) (2).txt']]) {
+    selected = resolve(root, sourceName);
+    writeFileSync(selected, 'replacement bytes');
+    const replaced = value(await app.operations.replaceEvidence({
+      packageId: pkg.id, activityId: pkg.activities[0].id, evidenceId: first.attachment.id, expectedRevision: pkg.contentRevision,
+    }));
+    if (replaced.cancelled) throw new Error('Unexpected cancellation');
+    expect(replaced.attachment).toMatchObject({ id: first.attachment.id, ref: 'E1', originalName: expected, integrity: 'readable' });
+    expect(value(await app.operations.getEvidence(pkg.id))[1]).toEqual(second.attachment);
+    expect(readFileSync(selected, 'utf8')).toBe('replacement bytes');
+    pkg = replaced.package;
+  }
+});
+
+test('upgrade deterministically assigns normalized names while reserving occupied suffixes and preserving evidence across reopen', async () => {
+  const root = storage();
+  const source = resolve(root, 'legacy.txt');
+  writeFileSync(source, 'legacy evidence');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => source });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  for (const title of ['First', 'Second']) {
+    pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title }));
+  }
+  const legacy = ['certificate.txt', 'CERTIFICATE.txt', 'certificate (2).txt', 'CON.txt', '_con.txt'];
+  for (const index of legacy.keys()) {
+    const imported = value(await app.operations.importEvidence({
+      packageId: pkg.id, activityId: pkg.activities[index % 2].id, expectedRevision: pkg.contentRevision,
+    }));
+    if (imported.cancelled) throw new Error('Unexpected cancellation');
+    pkg = imported.package;
+  }
+  const before = value(await app.operations.getEvidence(pkg.id));
+  apps.pop()!.close();
+  const fixture = new Database(resolve(root, 'dataset/database.sqlite'));
+  const update = fixture.prepare('UPDATE evidence_attachments SET original_filename = ? WHERE id = ?');
+  legacy.forEach((name, index) => update.run(name, before[index].id));
+  fixture.pragma('user_version = 7');
+  fixture.close();
+  const files = readdirSync(resolve(root, 'dataset/evidence/2024'));
+
+  const upgraded = openApplication(root);
+  apps.push(upgraded);
+  const assigned = value(await upgraded.operations.getEvidence(pkg.id));
+  expect(assigned).toEqual(before.map((entry, index) => ({
+    ...entry, originalName: ['certificate.txt', 'CERTIFICATE (3).txt', 'certificate (2).txt', '_CON.txt', '_con (2).txt'][index],
+  })));
+  expect(readdirSync(resolve(root, 'dataset/evidence/2024'))).toEqual(files);
+  expect(value(await upgraded.operations.openYear(pkg.id)).activities).toEqual(pkg.activities);
+  const state = value(await upgraded.operations.getState());
+  apps.pop()!.close();
+  const reopened = openApplication(root);
+  apps.push(reopened);
+  expect(value(await reopened.operations.getEvidence(pkg.id))).toEqual(assigned);
+  expect(value(await reopened.operations.getState())).toEqual(state);
+});
+
+test('long normalized collisions keep suffixes inside the portable byte limit across reopen', async () => {
+  const root = storage();
+  const source = resolve(root, `${'é'.repeat(120)}.txt`);
+  writeFileSync(source, 'same source bytes');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => source });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Long names' }));
+  for (const expected of [`${'é'.repeat(88)}.txt`, `${'é'.repeat(86)} (2).txt`, `${'é'.repeat(86)} (3).txt`]) {
+    const imported = value(await app.operations.importEvidence({
+      packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+    }));
+    if (imported.cancelled) throw new Error('Unexpected cancellation');
+    expect(imported.attachment.originalName).toBe(expected);
+    pkg = imported.package;
+  }
+  const assigned = value(await app.operations.getEvidence(pkg.id));
+  apps.pop()!.close();
+  const reopened = openApplication(root);
+  apps.push(reopened);
+  expect(value(await reopened.operations.getEvidence(pkg.id))).toEqual(assigned);
+  expect(readFileSync(source, 'utf8')).toBe('same source bytes');
+});
+
+test('a failed naming upgrade rolls back all renamed metadata and preserves managed evidence for retry', async () => {
+  const root = storage();
+  const source = resolve(root, 'notes.txt');
+  writeFileSync(source, 'preserved evidence');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => source });
+  apps.push(app);
+  let pkg = value(await app.operations.createYear(2024));
+  pkg = value(await app.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Legacy' }));
+  for (let index = 0; index < 2; index++) {
+    const imported = value(await app.operations.importEvidence({
+      packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+    }));
+    if (imported.cancelled) throw new Error('Unexpected cancellation');
+    pkg = imported.package;
+  }
+  apps.pop()!.close();
+  const fixture = new Database(resolve(root, 'dataset/database.sqlite'));
+  fixture.exec(`UPDATE evidence_attachments SET original_filename = CASE reference_number WHEN 1 THEN 'CON.txt' ELSE 'aux.txt' END;
+    CREATE TRIGGER reject_name_upgrade BEFORE UPDATE OF original_filename ON evidence_attachments
+    WHEN OLD.reference_number = 2 BEGIN SELECT RAISE(FAIL, 'filename metadata is locked'); END;`);
+  fixture.pragma('user_version = 7');
+  expect(() => openApplication(root)).toThrow(/Evidence filenames could not be assigned.*filename metadata is locked/u);
+  expect(fixture.prepare('SELECT original_filename AS name FROM evidence_attachments ORDER BY reference_number').all())
+    .toEqual([{ name: 'CON.txt' }, { name: 'aux.txt' }]);
+  expect(fixture.pragma('user_version', { simple: true })).toBe(7);
+  fixture.exec('DROP TRIGGER reject_name_upgrade');
+  fixture.close();
+  const reopened = openApplication(root);
+  apps.push(reopened);
+  expect(value(await reopened.operations.getEvidence(pkg.id))).toMatchObject([
+    { originalName: '_CON.txt', integrity: 'readable' }, { originalName: '_aux.txt', integrity: 'readable' },
+  ]);
 });
 
 test('missing and corrupt evidence can be repaired and removed without recycling its E reference', async () => {
