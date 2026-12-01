@@ -248,6 +248,159 @@ test('annual portfolio warns for drafts and archives complete forms and original
   });
 });
 
+test('upgraded annual content keeps assigned evidence and completion consistent through exports and Full backup/Restore', async () => {
+  const root = storage();
+  const output = storage();
+  const folder = storage();
+  const source = resolve(output, 'legacy.txt');
+  const forms = resolve(output, 'annual.pdf');
+  const portfolio = resolve(output, 'annual.zip');
+  const backup = resolve(output, 'full.swcc-backup.zip');
+  const defaults: (string | undefined)[] = [];
+  const opened: Buffer[] = [];
+  const open = () => {
+    const app = openApplication(root, {}, { openExternal: async () => {}, readDocument: () => new Uint8Array() },
+      { chooseFile: async () => source, openPath: async path => { opened.push(readFileSync(path)); return ''; } }, {
+        ...templates,
+        chooseDestination: async selection => { defaults.push(selection.defaultPath); return forms; },
+      }, { chooseDestination: async () => backup }, { chooseArchive: async () => backup }, {
+        chooseDestination: async (_name, path) => { defaults.push(path); return portfolio; },
+      }, { chooseFolder: async () => folder, confirmUnavailable: async () => { throw new Error('The saved folder is available.'); } });
+    apps.push(app);
+    return app;
+  };
+  let app = open();
+  let pkg = value(await app.operations.createYear(2024));
+  pkg = value(await app.operations.saveDraft({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision,
+    draft: { assessmentDate: '2024-01-20', planDate: '2024-02-01', strengths: 'Listening',
+      peerFeedback: '', learningNeeds: 'Reflective supervision', annualStandards: ['code-of-ethics'] },
+  }));
+  for (const title of ['Reflective supervision', 'Collaborative practice']) {
+    pkg = value(await app.operations.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title }));
+  }
+  pkg = value(await app.operations.createActivity({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Shared consultation',
+    goalIds: pkg.goals.map(goal => goal.id), applicationToPractice: 'Retained reflective questions',
+  }));
+  pkg = value(await app.operations.createActivity({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Independent reading',
+    applicationToPractice: 'Retained supplementary reflection', evidenceDescription: 'Retained notes https://example.org/notes',
+  }));
+  const legacyNames = ['certificate.txt', 'CERTIFICATE.txt', 'certificate (2).txt', 'CON.txt', '_con.txt'];
+  const expectedNames = ['certificate.txt', 'CERTIFICATE (3).txt', 'certificate (2).txt', '_CON.txt', '_con (2).txt'];
+  const originals = legacyNames.map((_, index) => Buffer.from(`Original evidence ${index}\n`));
+  for (const index of legacyNames.keys()) {
+    writeFileSync(source, originals[index]);
+    const imported = value(await app.operations.importEvidence({
+      packageId: pkg.id, activityId: pkg.activities[index % 2].id, expectedRevision: pkg.contentRevision,
+    }));
+    if (imported.cancelled) throw new Error('Unexpected cancellation');
+    pkg = imported.package;
+  }
+  value(await app.operations.recordReviewVisits({
+    packageId: pkg.id, pages: [...new Set([...REVIEW_SECTIONS.flatMap(section => [...section.pages]), 48])],
+  }));
+  value(await app.operations.launchReviewResources(pkg.id));
+  value(await app.operations.chooseOutputFolder());
+  const before = value(await app.operations.getEvidence(pkg.id));
+  const retainedActivities = pkg.activities;
+  const managedFiles = readdirSync(resolve(root, 'dataset/evidence/2024'));
+  apps.pop()!.close();
+  const legacy = new Database(resolve(root, 'dataset/database.sqlite'));
+  try {
+    const rename = legacy.prepare('UPDATE evidence_attachments SET original_filename = ? WHERE id = ?');
+    legacyNames.forEach((name, index) => rename.run(name, before[index].id));
+    legacy.exec(`UPDATE learning_activities SET description = 'DISCARDED-DESCRIPTION', status = 'Completed',
+      completion_date = '2023-12-30', evidence_links = '["https://example.org/DISCARDED-LINK"]'`);
+    legacy.pragma('user_version = 7');
+  } finally { legacy.close(); }
+
+  app = open();
+  const ops = app.operations;
+  const assigned = value(await ops.getEvidence(pkg.id));
+  expect(assigned).toEqual(before.map((entry, index) => ({ ...entry, originalName: expectedNames[index] })));
+  pkg = value(await ops.openYear(pkg.id));
+  expect(pkg.activities).toEqual(retainedActivities);
+  expect(value(await ops.getOutputFolder())).toBe(folder);
+  expect(value(await ops.getWorkflow(pkg.id))).toMatchObject({
+    status: 'Complete',
+    steps: { review: { ready: true }, assessment: { ready: true }, plan: { ready: true } },
+  });
+  expect(pkg.declarationDate).toBeNull();
+  expect(Object.values(pkg.stepCompletions).every(step => step.completedAt === null)).toBe(true);
+  expect(value(await ops.exportForms({ packageId: pkg.id }))).toMatchObject({ cancelled: false });
+  expect(value(await ops.exportPortfolio({ packageId: pkg.id }))).toMatchObject({ cancelled: false });
+  expect(defaults).toEqual([resolve(folder, 'CCP-2024-forms.pdf'), resolve(folder, 'CCP-2024-portfolio.zip')]);
+  expect(value(await ops.getOutputFolder())).toBe(folder);
+  expect(readdirSync(folder)).toEqual([]);
+  const zip = await contents(portfolio);
+  expect([...zip.keys()].sort()).toEqual([
+    'CCP-2024-forms.pdf', 'evidence-index.txt', 'manifest.json', ...expectedNames.map(name => `evidence/${name}`),
+  ].sort());
+  const manifest = JSON.parse(zip.get('manifest.json')!.toString());
+  const index = zip.get('evidence-index.txt')!.toString();
+  for (const [position, attachment] of assigned.entries()) {
+    const path = `evidence/${expectedNames[position]}`;
+    expect(manifest.attachments[position]).toMatchObject({
+      id: attachment.id, activityId: attachment.activityId, activityRef: position % 2 ? 'A2' : 'A1',
+      originalName: expectedNames[position], path,
+    });
+    expect(zip.get(path)).toEqual(originals[position]);
+    expect(index).toContain(`Original filename: "${expectedNames[position]}" | Archive path: ${path}`);
+  }
+  for (const bytes of [readFileSync(forms), zip.get('CCP-2024-forms.pdf')!]) {
+    const pdf = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: true }).promise;
+    try {
+      let text = '';
+      for (let page = 1; page <= pdf.numPages; page++) {
+        const content = await (await pdf.getPage(page)).getTextContent();
+        text += content.items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+      }
+      for (const name of expectedNames) expect(text).toContain(name);
+      expect(text).toContain('Retained reflective questions');
+      expect(text.replace(/\s/gu, '')).toContain('https://example.org/notes');
+      expect(text).not.toMatch(/DISCARDED|2023-12-30|\bCompleted\b/);
+    } finally { await pdf.destroy(); }
+  }
+
+  value(await ops.createFullBackup());
+  const full = await contents(backup);
+  expect([...full.keys()].sort()).toEqual([
+    'database.sqlite', 'manifest.json', ...managedFiles.map(name => `evidence/2024/${name}`),
+  ].sort());
+  for (const attachment of assigned) {
+    expect(full.get(`evidence/2024/${managedFiles.find(name => name.startsWith(`${attachment.ref}-`))}`))
+      .toEqual(originals[Number(attachment.ref.slice(1)) - 1]);
+  }
+  expect(readdirSync(resolve(root, 'dataset/evidence/2024'))).toEqual(managedFiles);
+  pkg = value(await ops.updateActivity({
+    packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+    applicationToPractice: '',
+  }));
+  expect(value(await ops.getWorkflow(pkg.id)).status).toBe('In Progress');
+  value(await ops.createYear(2025));
+  const inspected = value(await ops.inspectFullBackup());
+  if (inspected.cancelled) throw new Error('Unexpected cancellation');
+  value(await ops.replaceFullDataset({ previewId: inspected.preview.id, confirmed: true }));
+  expect(value(await ops.getState()).years.map(year => year.year)).toEqual([2024]);
+  expect(value(await ops.getEvidence(pkg.id))).toEqual(assigned);
+  expect(value(await ops.openYear(pkg.id)).activities).toEqual(retainedActivities);
+  expect(value(await ops.getWorkflow(pkg.id)).status).toBe('Complete');
+  expect(value(await ops.getOutputFolder())).toBe(folder);
+  for (const attachment of assigned) {
+    value(await ops.openEvidence({
+      packageId: pkg.id, activityId: attachment.activityId, evidenceId: attachment.id,
+    }));
+  }
+  expect(opened).toEqual(originals);
+  expect(readFileSync(source)).toEqual(originals[4]);
+  apps.pop()!.close();
+  app = open();
+  expect(value(await app.operations.getEvidence(pkg.id))).toEqual(assigned);
+  expect(value(await app.operations.getWorkflow(pkg.id)).status).toBe('Complete');
+});
+
 test('assigned safe filenames agree exactly in evidence, forms, portfolio metadata, index and archive paths', async () => {
   const root = storage();
   const destination = resolve(storage(), 'CCP-2024-portfolio.zip');
