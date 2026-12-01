@@ -4,7 +4,6 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { REVIEW_SECTIONS } from '../../src/shared/review.js';
-import { dismissActionFeedback, expectActionFeedback } from './feedback-helpers.js';
 import { closeDesktop } from './environment.js';
 
 let desktop: ElectronApplication;
@@ -155,27 +154,31 @@ test('automatic completion is reversible and optional assessment edits do not re
   await expect(status).toHaveText('Complete');
 });
 
-test('external submission recording remains available but never completes incomplete sections', async () => {
-  await page.getByRole('button', { name: 'Record submission date', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record external submission date' });
-  await expect(dialog).toContainText('SWCC does not submit or verify renewal declarations.');
-  await expect(dialog.getByRole('alert')).toContainText('Recording a submission date does not complete them.');
-  await dialog.getByLabel('Actual external submission date').fill('2024-12-20');
-  await dialog.getByRole('button', { name: 'Record submission date', exact: true }).click();
-  const feedback = await expectActionFeedback(page, 'External submission date recorded');
-  await expect(feedback).toContainText('SWCC has not submitted or verified a declaration.');
-  await dismissActionFeedback(page);
-  await expect(page.getByRole('status', { name: 'Annual package status' })).toHaveText('In Progress');
-  await expect(page.getByText('Submission date recorded: 2024-12-20')).toBeVisible();
+test('external renewal declaration and date stay absent for new and previously recorded years', async () => {
+  const workflow = page.getByRole('complementary', { name: 'Annual workflow' });
+  await expect(workflow).toBeVisible();
+  await expect(workflow).not.toContainText(/external renewal|submission date|recorded in SWCC/i);
+  await expect(workflow.getByRole('button', { name: /record submission date|edit recorded date/i })).toHaveCount(0);
+  await page.evaluate(async () => {
+    const state = await window.swcc.getState();
+    if (!state.ok || !state.value.selectedPackage) throw new Error('No selected package');
+    const pkg = state.value.selectedPackage;
+    const result = await window.swcc.recordDeclaration({
+      packageId: pkg.id, expectedRevision: pkg.contentRevision, date: '2024-12-20', confirmIncomplete: true,
+    });
+    if (!result.ok) throw new Error(result.error.message);
+  });
   await page.reload();
-  await expect(page.getByText('Submission date recorded: 2024-12-20')).toBeVisible();
+  await expect(workflow).toBeVisible();
+  await expect(workflow).not.toContainText(/external renewal|submission date|recorded in SWCC|2024-12-20/i);
+  await expect(workflow.getByRole('button', { name: /record submission date|edit recorded date/i })).toHaveCount(0);
   await expect(page.getByRole('status', { name: 'Step 2 readiness' })).not.toHaveText('Complete');
 });
 
 test('complete content exports without draft warnings or external submission while incomplete content explicitly offers drafts', async () => {
   await preparePlan();
   await readyReview();
-  await expect(page.getByRole('button', { name: 'Record submission date', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record submission date', exact: true })).toHaveCount(0);
   for (const [button, title, action] of [
     ['Export Forms PDF', 'Export annual forms', 'Export PDF'],
     ['Export Complete Portfolio ZIP', 'Export complete annual portfolio', 'Export ZIP'],

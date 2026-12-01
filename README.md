@@ -20,8 +20,9 @@ On Year overview, Annual progress shows a whole-card **Open section** action for
 Standards Review, Self-assessment and Development plan. Each card identifies its
 Complete or Incomplete state and any missing requirements. All sections stay
 accessible regardless of completion; use a click, Enter or Space to open one.
+Each individual section uses the same progress card, without the Open section action.
 
-SWCC records declaration dates separately but does not submit declarations or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
+SWCC does not collect external renewal declarations or submission dates, submit declarations, or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
 
 ## Get the app
 

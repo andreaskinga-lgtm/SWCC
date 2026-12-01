@@ -1,5 +1,5 @@
 import { test, expect } from './fixture.js';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -44,6 +44,57 @@ const destinations = [
   { title: 'Self-assessment', heading: 'Self-assessment' },
   { title: 'Development plan', heading: 'Development plan' },
 ];
+
+async function cardPresentation(card: Locator) {
+  return card.evaluate(element => [
+    '', '.annual-step-top', '.annual-step-status', '.annual-step-title', '.annual-step-detail', '.annual-step-missing',
+  ].map(selector => {
+    const target = selector ? element.querySelector(selector) : element;
+    if (!target) return null;
+    const style = getComputedStyle(target);
+    return {
+      text: selector ? target.textContent : null,
+      styles: [
+        style.backgroundColor, style.color, style.borderColor, style.borderWidth, style.borderRadius,
+        style.padding, style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight,
+      ],
+    };
+  }));
+}
+
+for (const state of ['incomplete', 'mixed', 'complete'] as const) {
+  test(`individual section progress cards match Year overview in the ${state} state`, async ({ page }) => {
+    await openYear(page, state);
+    for (const [index, destination] of destinations.entries()) {
+      const overviewCard = page.getByRole('list', { name: 'Annual steps', exact: true })
+        .getByRole('button', { name: destination.title, exact: true });
+      await page.mouse.move(0, 0);
+      const presentation = await cardPresentation(overviewCard);
+      const missing = await overviewCard.getByRole('listitem').allTextContents();
+      const icon = await overviewCard.getByRole('status').locator('svg').innerHTML();
+      await overviewCard.click();
+      const card = page.getByRole('region', { name: `Step ${index + 1}: ${destination.title}`, exact: true });
+      await expect(card).toBeVisible();
+      expect(await cardPresentation(card)).toEqual(presentation);
+      await expect(card.getByRole('heading', { name: `Step ${index + 1}: ${destination.title}`, level: 2, exact: true })).toBeVisible();
+      await expect(card.getByRole('status', { name: `Step ${index + 1} readiness` }).locator('svg')).toHaveCount(1);
+      expect(await card.getByRole('status').locator('svg').innerHTML()).toBe(icon);
+      expect(await card.getByRole('listitem').allTextContents()).toEqual(missing);
+      await expect(card.locator('button, a, [tabindex]')).toHaveCount(0);
+      await expect(card).not.toContainText('Open section');
+      await card.hover();
+      expect(await cardPresentation(card)).toEqual(presentation);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await card.scrollIntoViewIfNeeded();
+      expect(await card.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        return element.scrollWidth <= element.clientWidth && bounds.x >= 0 && bounds.right <= innerWidth;
+      })).toBe(true);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.getByRole('navigation').getByRole('button', { name: 'Year overview', exact: true }).click();
+    }
+  });
+}
 
 test('padding, status, heading and Open section all open every section, even when incomplete', async ({ page }) => {
   await openYear(page);
@@ -91,7 +142,7 @@ test('a pending operation disables all cards without making incomplete sections 
       return open(id);
     };
   });
-  await page.getByRole('button', { name: 'Record submission date', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Forms PDF', exact: true }).click();
   const cards = page.getByRole('list', { name: 'Annual steps', exact: true }).getByRole('button');
   try {
     for (const card of await cards.all()) {
@@ -102,7 +153,7 @@ test('a pending operation disables all cards without making incomplete sections 
   } finally {
     await page.evaluate(() => window.dispatchEvent(new Event('resume-open-year')));
   }
-  const dialog = page.getByRole('dialog', { name: 'Record external submission date' });
+  const dialog = page.getByRole('dialog', { name: 'Export annual forms' });
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   for (const card of await cards.all()) await expect(card).toBeEnabled();
 });
@@ -157,7 +208,6 @@ test('activity entry and reversible requirements keep annual cards and both draf
     }
   };
   await expect(annualStatus).toHaveText('Complete');
-  await expect(page.getByRole('button', { name: 'Record submission date', exact: true })).toBeVisible();
   await checkExports();
   await page.getByRole('list', { name: 'Annual steps', exact: true })
     .getByRole('button', { name: 'Development plan', exact: true }).click();
@@ -222,6 +272,8 @@ for (const state of ['incomplete', 'mixed', 'complete'] as const) {
       await expect(cards.nth(2)).toContainText(state === 'mixed' ? 'G1 needs a linked activity.' : 'Enter a valid plan date.');
     }
     await expect(workflow).not.toContainText(/manual|confirmation/i);
+    await expect(workflow).not.toContainText(/external renewal|submission date|recorded in SWCC/i);
+    await expect(workflow.getByRole('button', { name: /record submission date|edit recorded date/i })).toHaveCount(0);
     await expect(page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
   });

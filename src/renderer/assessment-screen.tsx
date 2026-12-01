@@ -7,6 +7,7 @@ import { evaluateAssessmentReadiness } from '../shared/assessment.js';
 import { DraftSession } from './draft-session.js';
 import { useDialogBackdropDismiss } from './dialog-dismissal.js';
 import { isRecordRevealAnimationEnd } from './record-reveal.js';
+import { AnnualStepCard } from './annual-step-card.js';
 import './assessment.css';
 
 export function DateField({ pkg, session, label, field }: {
@@ -182,16 +183,7 @@ function useSyncSession(session: DraftSession) {
 
 function ReadinessPanel({ pkg }: { pkg: YearPackage }) {
   const readiness = evaluateAssessmentReadiness(pkg);
-  return <section className={`readiness-panel ${readiness.ready ? 'ready' : ''}`} aria-labelledby="assessment-readiness-title">
-    <div className="readiness-heading"><h2 id="assessment-readiness-title">Step 2 · Self-assessment</h2>
-      <span className={`readiness-status ${readiness.ready ? 'ready' : ''}`} role="status" aria-label="Step 2 readiness">
-        {readiness.ready ? 'Complete' : 'Incomplete'}
-      </span>
-    </div>
-    {!readiness.ready && <ul aria-label="Step 2 missing items" className="readiness-missing">
-      {readiness.missing.map(item => <li key={item}>{item}</li>)}
-    </ul>}
-  </section>;
+  return <AnnualStepCard step="assessment" feedback={readiness} />;
 }
 
 export function AssessmentScreen({ pkg, session, operations, flushEdits, motionDisabled }: {

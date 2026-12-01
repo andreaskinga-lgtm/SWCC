@@ -2,7 +2,7 @@
 
 Development, release publishing, storage contracts and historical verification notes. Run commands from the repository root. For the project overview and basic build instructions, see the [README](../README.md).
 
-The offline Electron app includes durable annual assessment drafts, independent annual standards, shared learning goals and activities, managed evidence files with integrity checks and repair, activity evidence notes and reflections, per-year standards review, explicit annual step completion and external declaration records, annual Forms PDF export with readable continuations, complete annual portfolio ZIP, full-app backup and recoverable whole-dataset restore. The production shell follows approved C / Learning map reference at commit `5477044`; prototype samples and simulated operations are not shipped.
+The offline Electron app includes durable annual assessment drafts, independent annual standards, shared learning goals and activities, managed evidence files with integrity checks and repair, activity evidence notes and reflections, per-year standards review, automatic annual section completion, annual Forms PDF export with readable continuations, complete annual portfolio ZIP, full-app backup and recoverable whole-dataset restore. The production shell follows approved C / Learning map reference at commit `5477044`; prototype samples and simulated operations are not shipped.
 
 ## Run and check
 
@@ -131,8 +131,10 @@ close path and renderer draft-flush acknowledgement as the OS close button; they
 not destroy the window or bypass pending saves.
 
 The integrated header stays visible while scrolling, including above compact navigation
-on narrow windows. Empty header areas are draggable; the year picker, save controls,
-and caption buttons are explicitly non-draggable.
+on narrow windows. Header text, including the year label and save status, and empty
+header areas are draggable; the year dropdown and other interactive controls,
+including caption buttons, are explicitly non-draggable.
+The sidebar leaf icon is also draggable; sidebar navigation buttons remain interactive.
 
 The primary-source prototype is archived on `prototype/seamless-topbar-956abf98`,
 commit `0d9a5ee`; only the approved production design remains on this branch. Exact
@@ -480,13 +482,13 @@ Only actually displaying physical page 48 exposes Other required resources. Expl
 
 Failed reader-activation queries show **Retry review tracking** without hiding the PDF or claiming a visit. Failed backup/portfolio/restore progress queries show an operation-specific monitoring retry; the operation may still be running, and retry does not launch another archive operation.
 
-## Annual completion and declarations
+## Annual completion
 
 `getWorkflow(packageId)` returns independent readiness/missing-item lists and Draft/In Progress or Completed feedback from current content. Overview, section feedback, annual status and both export types consume the same shared review, assessment and Learning Plan readiness policies, including managed evidence readability. There is no manual completion operation or override. Section screens display Complete or Incomplete immediately as content changes.
 
 Removing required content reopens only sections whose readiness is no longer satisfied. Optional feedback, valid corrections, supplementary activities, navigation and rereading do not reopen otherwise complete sections. Step 1 retains all twelve mapped sections and successful resources launch; Step 2 retains a valid assessment date, strengths, learning needs, at least one standard and goal. Step 3 delegates entirely to `evaluatePlanReadiness`; no parallel list of activity requirements is maintained in completion or export logic. Legacy confirmation records remain readable for backup compatibility but their revisions and timestamps do not determine current completion, including after restore.
 
-`recordDeclaration({ packageId, date, expectedRevision, confirmIncomplete? })` separately stores the date-only **actual external submission date** and an app-entry UTC timestamp. It expects the package content revision. If any section lacks required content, it requires acknowledgement of the incomplete-steps warning (`confirmIncomplete: true`); historical declarations are allowed. Entry or correction advances content/data revisions but no step's relevant revision. An unchanged date preserves the entry timestamp. Later edits preserve both declaration fields. Recording a date does not complete sections, submit anything to the College or verify submission.
+Year overview no longer displays the external renewal declaration, recorded submission date or entry timestamp, and offers no date-entry action or dialog. Existing declaration fields and the legacy `recordDeclaration` operation remain compatible with stored years and full backup/restore; this UI removal does not erase historical data or change annual readiness or export requirements.
 
 A year is Complete whenever all three sections satisfy current readiness, with or without an external submission date. Dashboard and year-list status refresh after actions and survive restart. Both exports are non-draft when all three sections are complete. Incomplete years require explicit draft acknowledgement; warning reasons identify missing content only, never historical confirmations or external submission.
 

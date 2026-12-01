@@ -5,8 +5,9 @@
   position: sticky; top: 0; z-index: 4; min-height: 72px; padding-block: 16px;
   background: #f2f4eb; border-bottom: 0; -webkit-app-region: drag; user-select: none;
 }
-.desktop-window .map-top :is(button, select, input, a, .year-picker, .save-status) { -webkit-app-region: no-drag; }
+.desktop-window .map-top :is(button, select, input, a) { -webkit-app-region: no-drag; }
 .desktop-window .map-wordmark span { display: block; margin: 2px 0 0; }
+.desktop-window .map-mark { -webkit-app-region: drag; user-select: none; }
 .desktop-window .map-workspace :is(button, input, select, textarea, a[href], [tabindex]):not(dialog *) { scroll-margin-top: 80px; }
 .desktop-window .map-workspace :is(textarea, input:not([type="checkbox"])):focus:not(dialog *) { scroll-margin-top: 8px; }
 .desktop-window[data-platform="darwin"] .map-rail { padding-top: 48px; }

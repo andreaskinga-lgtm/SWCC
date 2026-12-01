@@ -7,8 +7,8 @@ import { hasSubstantiveAssessmentContent } from '../shared/assessment.js';
 import { DraftSession } from './draft-session.js';
 import { AssessmentScreen, Dialog } from './assessment-screen.js';
 import { PlanScreen } from './plan-screen.js';
-import { ANNUAL_STEPS, evaluateWorkflow } from '../shared/workflow.js';
-import { AnnualWorkflowPanel, DeclarationDialog, FormsExportDialog } from './annual-workflow.js';
+import { evaluateWorkflow } from '../shared/workflow.js';
+import { AnnualWorkflowPanel, FormsExportDialog } from './annual-workflow.js';
 import { ReviewSession } from './review-session.js';
 import { Review } from './Review.js';
 import { BackupScreen } from './backup-screen.js';
@@ -149,7 +149,6 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
   const selectedActivityIdRef = useRef<string | null>(null);
   const [recordRequested, setRecordRequested] = useState(false);
   const [deletingYear, setDeletingYear] = useState<{ id: string; year: number } | null>(null);
-  const [declaring, setDeclaring] = useState(false);
   const [showFormsExport, setShowFormsExport] = useState(false);
   const [showPortfolioExport, setShowPortfolioExport] = useState(false);
   const [portfolioRunning, setPortfolioRunning] = useState(false);
@@ -549,34 +548,6 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       reportActivityError(failure instanceof Error ? failure.message : String(failure));
     });
   }
-  function openDeclaration() {
-    void run(async () => {
-      const current = session.getSnapshot().record;
-      if (!current) return;
-      session.acceptSaved(unwrap(await operations.openYear(current.id)));
-      setDeclaring(true);
-    });
-  }
-  async function saveDeclaration(date: string, warned: boolean) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await flushEdits();
-      const current = session.getSnapshot().record;
-      if (!current) throw new Error('Open a year before recording a declaration.');
-      session.acceptSaved(unwrap(await operations.recordDeclaration({
-        packageId: current.id, expectedRevision: current.contentRevision, date,
-        ...(warned ? { confirmIncomplete: true as const } : {}),
-      })));
-      setState(unwrap(await operations.getState()));
-      setDeclaring(false);
-      showFeedback({
-        title: 'External submission date recorded',
-        message: 'SWCC has not submitted or verified a declaration.',
-        kind: 'success',
-      });
-    } finally { setBusy(false); }
-  }
   function openExport(kind: 'forms' | 'portfolio') {
     void run(async () => {
       const current = session.getSnapshot().record;
@@ -751,8 +722,8 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
         </section></>}
       {screen === 'overview' && pkg && <><div className="page-heading map-heading"><h1>Year overview</h1></div>
         <div className="map-overview">
-          {workflow && <AnnualWorkflowPanel pkg={pkg} workflow={workflow} busy={busy} navigate={navigate}
-            declare={openDeclaration} exportForms={() => openExport('forms')} exportPortfolio={() => openExport('portfolio')} />}
+          {workflow && <AnnualWorkflowPanel workflow={workflow} busy={busy} navigate={navigate}
+            exportForms={() => openExport('forms')} exportPortfolio={() => openExport('portfolio')} />}
           <Overview pkg={pkg} navigate={navigate} openActivity={activityEntry}>
           <section className="relationship-board surface" onPointerLeave={() => setHoveredActivityId(null)}><div className="relationship-columns">
           <div className="overview-column"><h2>Learning goals</h2><div className="goal-nodes">
@@ -820,9 +791,6 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
           onClick={() => setDeletingYear(null)}>Keep year</button>
           <button type="button" className="danger" disabled={busy} onClick={() => void deleteYear()}>Delete {deletingYear.year} year package</button></div>
       </Dialog>}
-      {declaring && pkg && workflow && <DeclarationDialog pkg={pkg} busy={busy}
-        incomplete={ANNUAL_STEPS.some(step => workflow.steps[step].status !== 'Completed')}
-        save={saveDeclaration} close={() => setDeclaring(false)} />}
       {showFormsExport && pkg && workflow && <FormsExportDialog pkg={pkg} workflow={workflow} busy={busy}
         exportForms={draft => void exportForms(draft)} close={() => setShowFormsExport(false)} />}
       {showPortfolioExport && pkg && workflow && <PortfolioExportDialog pkg={pkg} workflow={workflow} busy={busy}

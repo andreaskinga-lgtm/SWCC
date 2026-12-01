@@ -8,17 +8,14 @@ import { DateField, Dialog, GoalCreateDialog, GoalDeleteDialog } from './assessm
 import { EvidencePreviewDialog } from './EvidencePreview.js';
 import { useActionFeedback } from './action-feedback.js';
 import { isRecordRevealAnimationEnd } from './record-reveal.js';
+import { AnnualStepCard } from './annual-step-card.js';
 import './plan.css';
 
 export function PlanReadinessPanel({ pkg, readableEvidenceActivityIds = new Set<string>() }: {
   pkg: YearPackage; readableEvidenceActivityIds?: ReadonlySet<string>;
 }) {
   const readiness = evaluatePlanReadiness(pkg, undefined, readableEvidenceActivityIds);
-  return <section className={`readiness-panel ${readiness.ready ? 'ready' : ''}`} aria-labelledby="plan-readiness-title">
-    <div className="readiness-heading"><h2 id="plan-readiness-title">Step 3 · Development plan</h2>
-      <span className={`readiness-status ${readiness.ready ? 'ready' : ''}`} role="status" aria-label="Step 3 readiness">{readiness.ready ? 'Complete' : 'Incomplete'}</span></div>
-    {!readiness.ready && <ul className="readiness-missing" aria-label="Step 3 missing items">{readiness.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-  </section>;
+  return <AnnualStepCard step="plan" feedback={readiness} />;
 }
 
 function ActivityCreateDialog({ pkg, session, onClose, onCreated, flushEdits }: {

@@ -14,7 +14,7 @@ test.beforeEach(async () => {
   mkdirSync(root, { recursive: true });
   desktop = await electron.launch({
     executablePath: process.env.SWCC_PACKAGED_EXECUTABLE,
-    args: [...(process.env.SWCC_PACKAGED_EXECUTABLE ? [] : ['.']), `--user-data-dir=${root}`],
+    args: [...(process.env.SWCC_PACKAGED_EXECUTABLE ? [] : ['.']), `--user-data-dir=${resolve(root, 'storage')}`],
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '' },
   });
   page = await desktop.firstWindow();
@@ -29,15 +29,19 @@ test.afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test('external submission success feedback stays centered, accessible, and dismissible without claiming completion', async () => {
+test('forms export success feedback stays centered, accessible, and dismissible without claiming completion', async () => {
+  await expect(page.getByRole('heading', { name: 'Year overview', exact: true })).toBeVisible();
+  await page.waitForFunction(() => !document.documentElement.dataset.swccTransition);
   await page.setViewportSize({ width: 900, height: 480 });
-  await page.getByRole('button', { name: 'Record submission date', exact: true }).click();
-  const entry = page.getByRole('dialog', { name: 'Record external submission date' });
-  await entry.getByLabel('Actual external submission date').fill('2024-12-20');
-  await entry.getByRole('button', { name: 'Record submission date', exact: true }).click();
-  const success = page.getByRole('dialog', { name: 'External submission date recorded' });
+  await desktop.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, resolve(root, 'annual-forms.pdf'));
+  await page.getByRole('button', { name: 'Export Forms PDF', exact: true }).click();
+  const entry = page.getByRole('dialog', { name: 'Export annual forms' });
+  await entry.getByRole('button', { name: 'Export draft PDF', exact: true }).click();
+  const success = page.getByRole('dialog', { name: 'Forms PDF exported', exact: true });
   await expect(success).toBeVisible();
-  await expect(success.getByRole('status')).toContainText('SWCC has not submitted or verified a declaration.');
+  await expect(success.getByRole('status')).toContainText('This is not a full-app backup.');
   await page.waitForFunction(() => {
     const dialog = document.getElementById('action-feedback-title')?.closest('dialog');
     if (!dialog) return false;
@@ -53,7 +57,7 @@ test('external submission success feedback stays centered, accessible, and dismi
   await expect(close).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(success).toBeHidden();
-  await expect(page.getByRole('status', { name: 'Annual package status' })).toHaveText('In Progress');
+  await expect(page.getByRole('status', { name: 'Annual package status' })).toHaveText('Draft');
 });
 
 test('draft export feedback lists unmet content requirements without manual or submission requirements', async () => {

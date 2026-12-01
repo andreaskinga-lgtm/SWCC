@@ -89,27 +89,6 @@
 .icon-button:hover:not(:disabled) { color: #7d2e24; background: #ffffffa8; }
 .goal-validation { display: block; margin: -7px 0 12px; color: #7d2e24; }
 .empty { color: var(--muted); }
-.readiness-panel {
-  margin-top: 0;
-  padding: 22px;
-  border: 1px solid #d7deca;
-  border-radius: 12px;
-  background: white;
-}
-.readiness-panel.ready { border-color: #9eaf82; background: #fbfcf8; }
-.readiness-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.readiness-heading h2 { margin: 0; font-size: 16px; }
-.readiness-status {
-  flex: 0 0 auto;
-  color: #775016;
-  font-size: 12px;
-  font-weight: 700;
-}
-.readiness-status.ready { color: var(--accent); }
-.readiness-panel > p { margin: 13px 0; color: var(--muted); font-size: 12px; }
-.readiness-missing { margin: 0; padding: 0 0 0 18px; color: #52603f; }
-.readiness-missing li { margin: 8px 0; font-size: 12px; line-height: 1.5; }
-.readiness-panel > small { display: block; margin-top: 16px; color: var(--muted); font-size: 11px; }
 .goal-connection-strip {
   margin-bottom: 25px;
   padding: 23px 26px;

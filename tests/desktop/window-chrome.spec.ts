@@ -37,6 +37,17 @@ test('integrated chrome keeps year and navigation controls usable at desktop and
   await page.getByLabel('New package year').fill('2024');
   await page.getByLabel('New package year').press('Enter');
 
+  await expect(page.locator('.map-top')).toHaveCSS('-webkit-app-region', 'drag');
+  for (const selector of [
+    '.map-wordmark', '.map-wordmark span', '.year-picker', '.year-picker > span',
+    '.save-status', '.save-status-content',
+  ]) {
+    await expect(page.locator(selector)).not.toHaveCSS('-webkit-app-region', 'no-drag');
+  }
+  await expect(page.getByRole('combobox', { name: 'Year package' })).toHaveCSS('-webkit-app-region', 'no-drag');
+  await expect(page.locator('.map-mark')).toHaveCSS('-webkit-app-region', 'drag');
+  await expect(page.locator('.map-mark svg')).not.toHaveCSS('-webkit-app-region', 'no-drag');
+
   expect((await page.getByRole('complementary', { name: 'Portfolio navigation' }).boundingBox())?.width).toBe(96);
   await expect(page.getByRole('navigation', { name: 'Prototype controls' })).toHaveCount(0);
   if (process.platform === 'darwin') {

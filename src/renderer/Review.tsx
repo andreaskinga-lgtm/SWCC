@@ -5,6 +5,7 @@ import { PdfReader } from './PdfReader.js';
 import { ReviewSession } from './review-session.js';
 import type { StepFeedback } from '../shared/workflow.js';
 import { useActionFeedback } from './action-feedback.js';
+import { AnnualStepCard } from './annual-step-card.js';
 
 export function Review({ packageId, year, operations, session, feedback, busy }: {
   packageId: string; year: number; operations: DesktopOperations; session: ReviewSession;
@@ -54,9 +55,7 @@ export function Review({ packageId, year, operations, session, feedback, busy }:
         {state.resourcesLaunchedAt && <><p className="resources-checked">✓ Default-browser launch recorded: <time dateTime={state.resourcesLaunchedAt}>{new Date(state.resourcesLaunchedAt).toLocaleString()}</time></p>
           <button className="text-button" disabled={snapshot.status === 'Saving'} onClick={() => session.resetResources()}>Reset resources action</button></>}
       </section>
-      <section className="review-readiness" aria-label="Step 1 application readiness"><h3>Step 1 · <span role="status" aria-label="Step 1 readiness">{feedback.ready ? 'Complete' : 'Incomplete'}</span></h3>
-        {!feedback.ready && <ul>{feedback.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-      </section>
+      <AnnualStepCard step="review" feedback={feedback} />
     </aside><PdfReader key={packageId} operations={operations} position={state} onPosition={(page, offset, zoom) => session.move(page, offset, zoom)} onVisit={page => session.visit(page)} /></div>}
   </>;
 }
