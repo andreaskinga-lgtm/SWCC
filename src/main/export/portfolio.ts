@@ -61,7 +61,7 @@ export async function exportAnnualPortfolio(
       } catch (error) {
         fail('EVIDENCE', `${attachment.ref} cannot be included: ${error instanceof Error ? error.message : String(error)}. Replace or remove this entry; no bytes were omitted.`);
       }
-      evidence.push({ attachment, path: `evidence/${attachment.ref}/${attachment.originalName}`, sourcePath: join(paths.evidence, managedPath) });
+      evidence.push({ attachment, path: `evidence/${attachment.originalName}`, sourcePath: join(paths.evidence, managedPath) });
     }
     phase('generating');
     const forms = await generateAnnualForms(snapshot, templates, fail);
