@@ -18,6 +18,7 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
   const [error, setError] = useState('');
   const [pageInput, setPageInput] = useState(String(page));
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
   const [retry, setRetry] = useState(0);
   const [activationError, setActivationError] = useState('');
   const [activationRetry, setActivationRetry] = useState(0);
@@ -52,14 +53,26 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
   useEffect(() => {
     if (!viewport.current) return;
     const root = viewport.current;
+    const reader = root.parentElement!;
+    const layout = reader.parentElement!;
     const measure = () => {
       const style = getComputedStyle(root);
       setWidth(Math.max(1, root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+      // Use the flow position, not the reader's sticky position after screen scrolling.
+      const top = layout.getBoundingClientRect().top + window.scrollY;
+      const controls = reader.getBoundingClientRect().height - root.getBoundingClientRect().height;
+      setHeight(Math.max(0, Math.floor(window.innerHeight - top - controls - 24)));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(root);
+    observer.observe(reader);
+    observer.observe(layout.closest('main')!);
+    window.addEventListener('resize', measure);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
   useEffect(() => {
     if (!pdf || !canvas.current || !viewport.current || !width) return;
@@ -184,7 +197,7 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
         <button className="reader-icon" aria-label="Zoom in" disabled={zoom >= 200} onClick={() => current.current.onPosition(page, position.offset, zoom + 25)}><Plus size={16} /></button>
       </div>
     </div>
-    <div className="pdf-viewport" ref={viewport} tabIndex={0} role="region" aria-label="PDF page viewport">
+    <div className="pdf-viewport" ref={viewport} style={{ height }} tabIndex={0} role="region" aria-label="PDF page viewport">
       {!rendered && !error && <p role="status" className="reader-message">Opening physical page {page}…</p>}
       {error && <div className="reader-message" role="alert"><p>{error}</p><button onClick={() => setRetry(retry + 1)}>Retry PDF</button></div>}
       <canvas ref={canvas} role="img" aria-label={`Supplied Code of Ethics, physical page ${page}`} hidden={!rendered || Boolean(error)} />

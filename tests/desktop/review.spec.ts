@@ -307,6 +307,153 @@ test('classic scrollbars do not repeatedly hide a rendered PDF page', { tag: '@p
   expect(stayedVisible).toBe(true);
 });
 
+test('reader fills the available height beneath the heading and toolbar in tall windows', async () => {
+  for (const height of [1200, 1600]) {
+    await page.setViewportSize({ width: 1500, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole('heading', { name: 'Standards review', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toBeInViewport();
+    await expect(page.locator('canvas')).toBeVisible();
+    await expect.poll(async () => page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
+      const reader = root.parentElement!.getBoundingClientRect();
+      return Math.abs(window.innerHeight - 24 - reader.bottom);
+    })).toBeLessThanOrEqual(2);
+    const dimensions = await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
+      const viewport = root.getBoundingClientRect();
+      const reader = root.parentElement!.getBoundingClientRect();
+      return {
+        window: { width: window.innerWidth, height: window.innerHeight },
+        top: viewport.top, height: viewport.height,
+        available: window.innerHeight - viewport.top - (reader.bottom - viewport.bottom) - 24,
+      };
+    });
+    test.info().annotations.push({ type: 'actual-reader-geometry', description: JSON.stringify(dimensions) });
+    console.log('Review available-height geometry', dimensions);
+    expect(dimensions.window).toEqual({ width: 1500, height });
+    expect(dimensions.height).toBeCloseTo(dimensions.available, 0);
+    if (height === 1600) expect(dimensions.height).toBeGreaterThan(830);
+  }
+});
+
+test('compact windows keep PDF scrolling contained and checklist and reader controls reachable', async () => {
+  await goTo(48);
+  await expect.poll(async () => (await review()).visitedPages).toContain(48);
+  await goTo(19);
+  const viewport = page.getByRole('region', { name: 'PDF page viewport' });
+  for (const size of [
+    { width: 1200, height: 480 },
+    { width: 620, height: 800 },
+    { width: 620, height: 300 },
+    { width: 500, height: 300 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.locator('canvas')).toBeVisible();
+    const dimensions = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    test.info().annotations.push({ type: 'actual-compact-viewport', description: JSON.stringify(dimensions) });
+    console.log('Review compact viewport', dimensions);
+    expect(dimensions).toEqual(size);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (size.width <= 850) {
+      const reader = await page.getByRole('region', { name: 'PDF page viewport' }).boundingBox();
+      const checklist = await page.getByRole('heading', { name: 'Section checklist', exact: true }).boundingBox();
+      expect(checklist!.y).toBeGreaterThan(reader!.y + reader!.height);
+    }
+    await viewport.evaluate(root => root.scrollIntoView({ block: 'end' }));
+    const toolbarPosition = await page.getByLabel('Physical PDF page', { exact: true }).boundingBox();
+    await expect.poll(() => viewport.evaluate(root => {
+      root.scrollTop = 100;
+      return root.scrollTop;
+    })).toBeGreaterThan(0);
+    const documentScroll = await page.evaluate(() => scrollY);
+    await viewport.evaluate(root => { root.scrollTop += 30; });
+    expect(await page.evaluate(() => scrollY)).toBe(documentScroll);
+    expect((await page.getByLabel('Physical PDF page', { exact: true }).boundingBox())!.y).toBeCloseTo(toolbarPosition!.y, 0);
+    const missingItems = page.getByRole('list', { name: 'Step 1 missing items' }).getByRole('listitem').last();
+    await missingItems.evaluate(item => item.scrollIntoView({ block: 'end' }));
+    await expect(missingItems).toBeInViewport();
+    const resources = page.getByRole('button', { name: 'Open resources', exact: true });
+    await resources.evaluate(button => button.scrollIntoView({ block: 'end' }));
+    await expect(resources).toBeInViewport();
+    expect(await resources.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })).toBe(true);
+    const finalSection = page.getByRole('button', { name: /^Principle VIII:/ });
+    await finalSection.evaluate(button => button.scrollIntoView({ block: 'end' }));
+    await expect(finalSection).toBeInViewport();
+    await finalSection.click();
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('38');
+    await page.getByRole('button', { name: 'Next PDF page', exact: true }).click();
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('39');
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('125%');
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
+    await page.getByRole('button', { name: 'Previous PDF page', exact: true }).click();
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('38');
+    await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).focus();
+    await expect(page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true })).toBeFocused();
+  }
+});
+
+test('height changes retain the reading passage and zoom with stable classic scrollbars', async () => {
+  await resizeReader(1440, 800);
+  await page.addStyleTag({ content: '.pdf-viewport::-webkit-scrollbar { width: 16px; height: 16px; }' });
+  await goTo(19);
+  for (const zoom of [125, 150, 175]) {
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${zoom}%`);
+  }
+  await expect.poll(async () => {
+    const geometry = await readerGeometry();
+    return Math.abs(geometry.pageWidth / geometry.usableWidth - 1.75);
+  }).toBeLessThan(0.002);
+  const viewport = page.getByRole('region', { name: 'PDF page viewport' });
+  await viewport.evaluate(root => { root.scrollTop = root.querySelector('canvas')!.getBoundingClientRect().height * 0.28; });
+  await expect.poll(async () => (await review()).offset).toBeCloseTo(0.28, 2);
+  const original = await readerGeometry();
+  for (const size of [
+    { width: 1440, height: 1200 }, { width: 1440, height: 1600 },
+    { width: 1440, height: 480 }, { width: 1440, height: 1000 },
+    { width: 1440, height: 700 }, { width: 620, height: 800 },
+    { width: 620, height: 1200 }, { width: 620, height: 300 },
+    { width: 1440, height: 700 },
+  ]) {
+    await resizeReader(size.width, size.height);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('175%');
+    await expect.poll(async () => {
+      const geometry = await readerGeometry();
+      return Math.abs(geometry.pageWidth / geometry.usableWidth - 1.75);
+    }).toBeLessThan(0.002);
+    await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
+    const stable = await viewport.evaluate(async root => {
+      const canvas = root.querySelector('canvas')!;
+      const initialHeight = root.getBoundingClientRect().height;
+      for (let frame = 0; frame < 10; frame++) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        if (canvas.hidden || Math.abs(root.getBoundingClientRect().height - initialHeight) > 1) return false;
+      }
+      return true;
+    });
+    expect(stable).toBe(true);
+    expect((await readerGeometry()).documentOverflow).toBeLessThanOrEqual(1);
+  }
+  await resizeReader(1440, 2300);
+  await expect.poll(() => viewport.evaluate(root => root.getBoundingClientRect().height)).toBeGreaterThan(1800);
+  await expect.poll(async () => {
+    const expected = await viewport.evaluate((root, passage) => {
+      const canvasHeight = root.querySelector('canvas')!.getBoundingClientRect().height;
+      const padding = parseFloat(getComputedStyle(root).paddingTop);
+      const offset = Math.min(passage * canvasHeight + padding, root.scrollHeight - root.clientHeight);
+      return (offset - padding) / canvasHeight;
+    }, original.passage);
+    return Math.abs((await readerGeometry()).passage - expected);
+  }).toBeLessThan(0.003);
+});
+
 test('only exact half-smaller-height displays qualify, not slivers or inactive/offscreen rendering', async () => {
   await expect(page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 1', exact: true })).toBeVisible();
   // Render while a different real window owns OS focus, then position the page before reactivation.
