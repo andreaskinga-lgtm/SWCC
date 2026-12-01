@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { generateAnnualForms } from '../src/main/export/forms.js';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { REVIEW_SECTIONS } from '../src/shared/review.js';
 import { openApplication } from '../src/main/data/application.js';
@@ -263,6 +264,34 @@ test('review checklist uses native text with evenly aligned rows and centered ma
   } finally { app.close(); }
 });
 
+test('PDF ignores removed legacy activity fields while retaining notes URLs and application to practice', async () => {
+  const root = storage();
+  const app = openApplication(root);
+  try {
+    let pkg = value(await app.operations.createYear(2024));
+    pkg = value(await app.operations.createActivity({
+      packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Retained activity',
+      applicationToPractice: 'Retained practice reflection', evidenceDescription: 'Notes https://example.org/retained',
+    }));
+    Object.assign(pkg.activities[0], {
+      description: 'REMOVED-DESCRIPTION', status: 'REMOVED-STATUS', completionDate: '1901-02-03',
+      evidenceLinks: ['https://example.org/removed-link'],
+    });
+    const output = await generateAnnualForms({
+      package: pkg, review: { visitedPages: [], resourcesLaunchedAt: null }, attachments: [],
+    }, formsSystem(resolve(root, 'unused.pdf')), (_code, message) => { throw new Error(message); });
+    const pdf = await getDocument({ data: output.bytes, useSystemFonts: true }).promise;
+    try {
+      const content = compact(await text(pdf, 3));
+      expect(content).toContain('LearningActivities/Experiences');
+      for (const retained of ['Retained activity', 'Retained practice reflection', 'https://example.org/retained'])
+        expect(content).toContain(compact(retained));
+      for (const removed of ['REMOVED-DESCRIPTION', 'REMOVED-STATUS', '1901-02-03', 'https://example.org/removed-link'])
+        expect(content).not.toContain(compact(removed));
+    } finally { await pdf.destroy(); }
+  } finally { app.close(); }
+});
+
 test('annual forms retain only authored narratives and filenames, with natural independent field flow and intact checklist marks', async () => {
   const root = storage();
   const destination = resolve(root, 'annual.pdf');
@@ -282,9 +311,9 @@ test('annual forms retain only authored narratives and filenames, with natural i
       packageId: pkg.id, expectedRevision: pkg.contentRevision, title, description: `Objectif ${title}.`,
     }));
     pkg = value(await app.operations.createActivity({
-      packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'A55 Séminaire partagé', description: 'Atelier unique.',
-      goalIds: pkg.goals.map(goal => goal.id), status: 'Completed', completionDate: '2024-03-01',
-      evidenceDescription: 'E33 Notes conservées.', evidenceLinks: ['https://example.org/A99/G98/E97/café'],
+      packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'A55 Séminaire partagé',
+      goalIds: pkg.goals.map(goal => goal.id),
+      evidenceDescription: 'E33 Notes conservées.\nhttps://example.org/A99/G98/E97/café',
       applicationToPractice: 'A22 Écouter autrement.',
     }));
     const imported = value(await app.operations.importEvidence({
@@ -299,7 +328,7 @@ test('annual forms retain only authored narratives and filenames, with natural i
     pkg = secondImport.package;
     pkg = value(await app.operations.createActivity({
       packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Sans preuve ni réflexion',
-      description: ' \n\n', evidenceDescription: ' \n\n', applicationToPractice: ' \n\n',
+      evidenceDescription: ' \n\n', applicationToPractice: ' \n\n',
     }));
     pkg = value(await app.operations.createActivity({
       packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Lecture supplémentaire',
@@ -394,7 +423,7 @@ test('long words and URLs wrap completely within the measured source fields at 8
       draft: { assessmentDate: '', planDate: '', strengths: narrative, peerFeedback: '', learningNeeds: '', annualStandards: [] },
     }));
     pkg = value(await app.operations.createActivity({
-      packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Atelier', evidenceLinks: [url],
+      packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Atelier', evidenceDescription: url,
     }));
     value(await app.operations.exportForms({ packageId: pkg.id, confirmDraft: true }));
     const pdf = await getDocument({ data: new Uint8Array(readFileSync(destination)), useSystemFonts: true }).promise;
@@ -558,9 +587,8 @@ test('PDP fields continue independently without labels, alignment gaps or repeat
   const url = `https://example.org/${'UrlÉnormeSansSéparateur'.repeat(60)}`;
   const inputs = Array.from({ length: 12 }, (_, index) => ({
     title: `Atelier unique ${index + 1} — café`,
-    description: index === 1 ? 'Description ample, étape suivante. '.repeat(100) : `Description brève ${index + 1}.`,
-    evidenceDescription: index === 1 ? 'Preuve détaillée.\n\n'.repeat(28) : index === 2 ? '' : `Preuve unique ${index + 1}.`,
-    evidenceLinks: index === 1 ? [url, `http://example.org/${'Word'.repeat(65)}`] : [],
+    evidenceDescription: index === 1 ? `${'Preuve détaillée.\n\n'.repeat(28)}${url}\nhttp://example.org/${'Word'.repeat(65)}`
+      : index === 2 ? '' : `Preuve unique ${index + 1}.`,
     applicationToPractice: index === 0 ? 'Réflexion vaste — “élargir”. '.repeat(150)
       : index === 2 ? ''
       : index === 3 ? 'Premier paragraphe.\n\nDeuxième paragraphe: naïve, coöperation, œil; ponctuation…\nDernière ligne.'
@@ -574,8 +602,7 @@ test('PDP fields continue independently without labels, alignment gaps or repeat
     for (const [index, input] of inputs.entries()) {
       pkg = value(await app.operations.createActivity({ ...input, packageId: pkg.id, expectedRevision: pkg.contentRevision,
         goalIds: index === 0 ? pkg.goals.slice(0, 2).map(goal => goal.id)
-          : index === 2 ? [] : [pkg.goals[index % pkg.goals.length].id],
-        status: 'Completed', completionDate: '2024-03-01' }));
+          : index === 2 ? [] : [pkg.goals[index % pkg.goals.length].id] }));
       if (index === 0) {
         const imported = value(await app.operations.importEvidence({
           packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId: pkg.activities[0].id,
@@ -595,7 +622,7 @@ test('PDP fields continue independently without labels, alignment gaps or repeat
       const expected = [
         Array.from({ length: 14 }, (_, i) => `But distinct ${i + 1}`).join('\n'),
         inputs.map(input => input.title).join('\n'),
-        inputs.map((input, i) => [input.evidenceDescription, ...input.evidenceLinks,
+        inputs.map((input, i) => [input.evidenceDescription,
           ...(i === 0 ? ['attestation-présence.txt'] : [])].join('\n')).join('\n'),
         inputs.map(input => input.applicationToPractice).join('\n'),
       ];

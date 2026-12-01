@@ -52,7 +52,7 @@ async function addGoal(title: string) {
 async function addActivity(title: string, linkedGoals: string[] = []) {
   await page.getByRole('button', { name: 'Add activity', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record an activity' });
-  await dialog.getByLabel('Activity title').fill(title);
+  await dialog.getByLabel('Learning Activity/Experience').fill(title);
   for (const goal of linkedGoals) await dialog.getByRole('checkbox', { name: new RegExp(goal) }).check();
   await dialog.getByRole('button', { name: 'Save activity', exact: true }).click();
   await expect(dialog).toHaveCount(0);

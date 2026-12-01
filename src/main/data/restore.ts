@@ -15,10 +15,10 @@ import {
 } from '../../shared/backup.js';
 import type { DatasetSummary, RestorePreview, RestoreProgress } from '../../shared/restore.js';
 import { ANNUAL_STANDARDS, SOURCE_SET_ID, validDate } from '../../shared/application.js';
-import { activityDateError, evaluatePlanReadiness, validEvidenceLink } from '../../shared/plan.js';
+import { evaluatePlanReadiness } from '../../shared/plan.js';
 import { evaluateAssessmentReadiness } from '../../shared/assessment.js';
 import { reviewReadiness } from '../../shared/review.js';
-import type { ActivityFields, AnnualStandardId, Goal } from '../../shared/application.js';
+import type { AnnualStandardId, Goal } from '../../shared/application.js';
 import { migrate, SCHEMA_VERSION } from './migrations.js';
 import { MAX_EVIDENCE_BYTES, SUPPORTED_EVIDENCE_EXTENSIONS } from './evidence.js';
 import type { storageLayout } from './storage.js';
@@ -353,14 +353,6 @@ export function validateDataset(directory: string, manifest: FullBackupManifest,
           if (typeof date !== 'string' || (date !== '' && !validDate(date))) throw new Error('An annual draft date is invalid.');
         }
         if (row.declaration_date !== null && !validDate(row.declaration_date)) throw new Error('A declaration date is invalid.');
-      }
-      for (const row of db.prepare('SELECT status, completion_date AS completionDate, evidence_links AS evidenceLinks FROM learning_activities').all() as
-        (Pick<ActivityFields, 'status' | 'completionDate'> & { evidenceLinks: string })[]) {
-        const error = activityDateError(row);
-        if (error) throw new Error(`An activity date is invalid: ${error}`);
-        const links: unknown = JSON.parse(row.evidenceLinks);
-        if (!Array.isArray(links) || links.some(link => typeof link !== 'string' || !validEvidenceLink(link)))
-          throw new Error('An activity contains invalid evidence links.');
       }
       for (const [kind, table] of [['G', 'learning_goals'], ['A', 'learning_activities'], ['E', 'evidence_attachments']]) {
         if (db.prepare(`SELECT 1 FROM year_packages p LEFT JOIN reference_counters c

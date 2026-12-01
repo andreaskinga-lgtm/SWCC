@@ -11,7 +11,7 @@ import { storageLayout } from './storage.js';
 import { readReviewProgress, reviewOperations } from './review.js';
 import type { ReviewSystem } from './review.js';
 import { activityOperations, getActivities } from './activities.js';
-import { evaluatePlanReadiness, validEvidenceLink } from '../../shared/plan.js';
+import { evaluatePlanReadiness } from '../../shared/plan.js';
 import { evidenceOperations, EvidenceCleanupFailure, recoverEvidenceDeletions } from './evidence.js';
 import type { EvidenceSystem } from './evidence.js';
 import { ANNUAL_STEPS, evaluateWorkflow, packageStatus } from '../../shared/workflow.js';
@@ -460,24 +460,13 @@ export function openApplication(
       identifier(id);
       return evaluatePlanReadiness(getPackage(id), today(), evidence.readableActivityIds(id));
     }),
-    openEvidenceLink: input => operation(async () => {
-      if (!input || typeof input !== 'object' || typeof input.url !== 'string' || !validEvidenceLink(input.url))
-        fail('VALIDATION', 'Only valid HTTP or HTTPS evidence links can be opened.');
-      identifier(input.packageId);
-      identifier(input.activityId);
-      const activity = getPackage(input.packageId).activities.find(item => item.id === input.activityId);
-      if (!activity || !activity.evidenceLinks.includes(input.url)) fail('NOT_FOUND', 'Save this evidence link on an activity in this year before opening it.');
-      if (!reviewSystem) fail('BROWSER', 'The default browser is unavailable. Your evidence link is still saved.');
-      try { await reviewSystem.openExternal(input.url); }
-      catch (error) { fail('BROWSER', `The browser could not be launched: ${error instanceof Error ? error.message : String(error)}. Your evidence link is still saved. Check your default browser and retry.`); }
-    }),
     createActivity: input => operation(async () => {
-      const result = await activityOperations(database, getPackage, now, today, fail, identifier).createActivity(input);
+      const result = await activityOperations(database, getPackage, now, fail, identifier).createActivity(input);
       if (!result.ok) throw new ApplicationFailure(result.error);
       return result.value;
     }),
     updateActivity: input => operation(async () => {
-      const result = await activityOperations(database, getPackage, now, today, fail, identifier).updateActivity(input);
+      const result = await activityOperations(database, getPackage, now, fail, identifier).updateActivity(input);
       if (!result.ok) throw new ApplicationFailure(result.error);
       return result.value;
     }),
@@ -684,7 +673,7 @@ export function openApplication(
   }
   const guardedReads = [
     'getState', 'getWorkflow', 'getPlanReadiness', 'getEvidence', 'previewEvidence',
-    'openEvidence', 'openEvidenceLink', 'getReview', 'getReviewDocument',
+    'openEvidence', 'getReview', 'getReviewDocument',
   ] as const satisfies readonly (keyof ApplicationOperations)[];
   for (const key of guardedReads) {
     const original = operations[key] as (input: unknown) => Promise<Result<unknown>>;

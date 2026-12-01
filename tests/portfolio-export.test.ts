@@ -83,7 +83,7 @@ test('annual portfolio warns for drafts and archives complete forms and original
   pkg = value(await operations.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'A55 Shared workshop',
     goalIds: pkg.goals.map(goal => goal.id), applicationToPractice: reflection,
-    evidenceDescription: 'E55 authored evidence.', evidenceLinks: ['https://example.org/G99/A98/E97'],
+    evidenceDescription: 'E55 authored evidence.\nhttps://example.org/G99/A98/E97',
   }));
   const shared = pkg.activities[0];
   const imported = value(await operations.importEvidence({

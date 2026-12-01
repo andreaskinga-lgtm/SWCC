@@ -113,11 +113,19 @@ export function rendererOperations(): DesktopOperations {
       const pkg = record(input.packageId);
       const ref = `A${pkg.activities.length + 1}`;
       pkg.activities.push({
-        id: `${pkg.id}-${ref}`, packageId: pkg.id, ref, title: input.title, description: input.description ?? '',
-        status: input.status ?? 'Planned', completionDate: input.completionDate ?? '', goalIds: input.goalIds ?? [],
-        evidenceDescription: input.evidenceDescription ?? '', evidenceLinks: input.evidenceLinks ?? [],
+        id: `${pkg.id}-${ref}`, packageId: pkg.id, ref, title: input.title, goalIds: input.goalIds ?? [],
+        evidenceDescription: input.evidenceDescription ?? '',
         applicationToPractice: input.applicationToPractice ?? '', createdAt: now, updatedAt: now,
       });
+      pkg.planRevision++;
+      return changed(pkg);
+    },
+    updateActivity: async ({ packageId, activityId, title, applicationToPractice, evidenceDescription, goalIds }) => {
+      const pkg = record(packageId);
+      const activity = pkg.activities.find(activity => activity.id === activityId);
+      if (!activity) throw new Error(`Unknown renderer fixture activity: ${activityId}`);
+      Object.assign(activity, Object.fromEntries(Object.entries({ title, applicationToPractice, evidenceDescription, goalIds })
+        .filter(([, value]) => value !== undefined)));
       pkg.planRevision++;
       return changed(pkg);
     },
@@ -141,12 +149,12 @@ export function rendererOperations(): DesktopOperations {
     onUpdateStateChanged: () => () => {},
     onCloseRequested: () => () => {},
     updateGoal: unexpected('updateGoal'), deleteGoal: unexpected('deleteGoal'),
-    updateActivity: unexpected('updateActivity'), deleteActivity: unexpected('deleteActivity'),
+    deleteActivity: unexpected('deleteActivity'),
     deleteYear: unexpected('deleteYear'), getWorkflow: unexpected('getWorkflow'),
     getPlanReadiness: unexpected('getPlanReadiness'), completeStep: unexpected('completeStep'),
     recordDeclaration: unexpected('recordDeclaration'), recordReviewVisits: unexpected('recordReviewVisits'),
     resetReviewSection: unexpected('resetReviewSection'), resetReviewResources: unexpected('resetReviewResources'),
-    launchReviewResources: unexpected('launchReviewResources'), openEvidenceLink: unexpected('openEvidenceLink'),
+    launchReviewResources: unexpected('launchReviewResources'),
     importEvidence: unexpected('importEvidence'), replaceEvidence: unexpected('replaceEvidence'),
     removeEvidence: unexpected('removeEvidence'), previewEvidence: unexpected('previewEvidence'),
     openEvidence: unexpected('openEvidence'), createFullBackup: unexpected('createFullBackup'),

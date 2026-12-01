@@ -50,15 +50,11 @@ async function preparePlan() {
   await navigate('Development plan');
   await page.getByRole('button', { name: 'Add activity', exact: true }).click();
   const activity = page.getByRole('dialog', { name: 'Record an activity' });
-  await activity.getByLabel('Activity title', { exact: true }).fill('Peer consultation');
+  await activity.getByLabel('Learning Activity/Experience', { exact: true }).fill('Peer consultation');
   await activity.getByRole('checkbox', { name: 'G1 Deepen supervision' }).check();
   await activity.getByRole('button', { name: 'Save activity', exact: true }).click();
   await expect(activity).not.toBeVisible();
   await page.getByLabel('Plan date').fill('2024-02-01');
-  await page.getByLabel('Activity status').selectOption('Completed');
-  await expect(page.getByLabel('Completion date', { exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.getByLabel('Completion date', { exact: true }).fill('2024-03-01');
   await page.getByLabel('Evidence notes').fill('Consultation notes retained');
   await page.getByLabel('Application to practice', { exact: true }).fill('Use reflective questions in supervision');
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openApplication } from '../src/main/data/application.js';
@@ -40,13 +40,16 @@ test('one activity supports two goals with one evidence and reflection record af
   pkg = value(await operations.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision,
     title: 'Shared consultation', goalIds,
-    evidenceDescription: 'Consultation notes', applicationToPractice: 'Changed my consultation approach.',
+    evidenceDescription: 'Consultation notes at https://example.org/notes', applicationToPractice: 'Changed my consultation approach.',
   }));
   expect(pkg.activities).toHaveLength(1);
   expect(pkg.activities[0]).toMatchObject({
-    ref: 'A1', goalIds, status: 'Planned', completionDate: '',
-    evidenceDescription: 'Consultation notes', applicationToPractice: 'Changed my consultation approach.',
+    ref: 'A1', goalIds,
+    evidenceDescription: 'Consultation notes at https://example.org/notes', applicationToPractice: 'Changed my consultation approach.',
   });
+  for (const removed of ['description', 'status', 'completionDate', 'evidenceLinks']) {
+    expect(pkg.activities[0]).not.toHaveProperty(removed);
+  }
 
   expect(pkg.assessmentRevision).toBe(assessmentRevision);
   const other = value(await operations.createYear(2025));
@@ -65,40 +68,47 @@ test('one activity supports two goals with one evidence and reflection record af
   expect(reopened.activities).toEqual(pkg.activities);
 });
 
-test('completion needs a real nonfuture date; drafts and out-of-year dates remain honest and editable', async () => {
+test('upgrading legacy activities retains reflection, notes, attachments and goal links without migrating separate links', async () => {
   const root = storage();
-  const operations = open(root);
+  const source = resolve(root, 'notes.txt');
+  writeFileSync(source, 'Original attachment');
+  const app = openApplication(root, {}, undefined, { chooseFile: async () => source });
+  apps.push(app);
+  const operations = app.operations;
   let pkg = value(await operations.createYear(2024));
-  pkg = value(await operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Reading' }));
+  pkg = value(await operations.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Learning goal' }));
+  pkg = value(await operations.createActivity({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Reading', goalIds: [pkg.goals[0].id],
+    applicationToPractice: 'Retained practice reflection', evidenceDescription: 'Retained notes https://example.org/retained',
+  }));
   const activityId = pkg.activities[0].id;
-  for (const completionDate of ['', '2024-02-30', '2026-11-01']) {
-    expect(await operations.updateActivity({
-      packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId, status: 'Completed', completionDate,
-    })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
-  }
-  pkg = value(await operations.updateActivity({
-    packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId, status: 'In Progress',
+  const imported = value(await operations.importEvidence({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId,
   }));
-  expect(pkg.activities[0]).toMatchObject({ status: 'In Progress', completionDate: '' });
-  pkg = value(await operations.updateActivity({
-    packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId, status: 'Completed', completionDate: '2023-12-30',
-  }));
-  expect(pkg.activities[0]).toMatchObject({ status: 'Completed', completionDate: '2023-12-30', evidenceDescription: '', applicationToPractice: '' });
-  const previousTZ = process.env.TZ;
+  if (imported.cancelled) throw new Error('Unexpected cancellation');
+  pkg = imported.package;
+  apps.pop()!.close();
+  const fixture = new Database(resolve(root, 'dataset/database.sqlite'));
   try {
-    apps.pop()!.close();
-    process.env.TZ = 'Pacific/Auckland';
-    expect(value(await open(root).getState()).selectedPackage?.activities[0].completionDate).toBe('2023-12-30');
-    apps.pop()!.close();
-    process.env.TZ = 'America/Los_Angeles';
-    expect(value(await open(root).getState()).selectedPackage?.activities[0].completionDate).toBe('2023-12-30');
-  } finally {
-    if (previousTZ === undefined) delete process.env.TZ;
-    else process.env.TZ = previousTZ;
-  }
+    fixture.prepare(`UPDATE learning_activities SET description = ?, status = 'Completed', completion_date = ?,
+      evidence_links = ? WHERE id = ?`).run('Discarded description', '2023-12-30', '["https://example.org/discarded"]', activityId);
+  } finally { fixture.close(); }
+  const reopened = open(root);
+  expect(value(await reopened.getState()).selectedPackage?.activities).toEqual(pkg.activities);
+  expect(value(await reopened.getEvidence(pkg.id))).toEqual([imported.attachment]);
+  const managedDirectory = resolve(root, 'dataset/evidence/2024');
+  expect(readFileSync(resolve(managedDirectory, readdirSync(managedDirectory)[0]), 'utf8')).toBe('Original attachment');
+  expect(value(await reopened.getPlanReadiness(pkg.id))).toEqual({ ready: true, missing: [] });
+  pkg = value(await reopened.updateActivity({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId, applicationToPractice: 'Updated retained reflection',
+  }));
+  expect(pkg.activities[0]).toMatchObject({
+    applicationToPractice: 'Updated retained reflection', evidenceDescription: 'Retained notes https://example.org/retained',
+    goalIds: [pkg.goals[0].id],
+  });
 });
 
-test('a missing completion date keeps a failed activity save actionable until the retained edit is written', async () => {
+test('failed activity saves retain editable reflection and notes until retry succeeds', async () => {
   const root = storage();
   const app = openApplication(root, { today: () => '2026-10-31' });
   apps.push(app);
@@ -118,29 +128,28 @@ test('a missing completion date keeps a failed activity save actionable until th
     expect(session.getSnapshot()).toMatchObject({
       status: 'Not saved',
       error: expect.stringContaining('disk full'),
-      record: { activities: [{ title: 'Retained activity title', status: 'Planned' }] },
+      record: { activities: [{ title: 'Retained activity title' }] },
     });
 
-    session.editActivity(activityId, { status: 'Completed', completionDate: '' });
-    await expect(session.flush()).rejects.toThrow('Completed activities require an actual completion date.');
+    session.editActivity(activityId, { applicationToPractice: 'Retained reflection', evidenceDescription: 'https://example.org/notes' });
+    await expect(session.flush()).rejects.toThrow('disk full');
     expect(session.getSnapshot()).toMatchObject({
       status: 'Not saved',
       error: expect.stringContaining('disk full'),
-      record: { activities: [{ title: 'Retained activity title', status: 'Completed', completionDate: '' }] },
+      record: { activities: [{ title: 'Retained activity title', applicationToPractice: 'Retained reflection', evidenceDescription: 'https://example.org/notes' }] },
     });
     expect(value(await app.operations.getState()).selectedPackage?.activities[0])
-      .toMatchObject({ title: 'Original activity', status: 'Planned', completionDate: '' });
+      .toMatchObject({ title: 'Original activity', applicationToPractice: '', evidenceDescription: '' });
 
     fixture.exec('DROP TRIGGER simulate_activity_write_failure');
-    session.editActivity(activityId, { completionDate: '2024-01-15' });
-    await session.flush();
+    await session.retry();
     expect(session.getSnapshot()).toMatchObject({
       status: 'Saved',
       error: null,
-      record: { activities: [{ title: 'Retained activity title', status: 'Completed', completionDate: '2024-01-15' }] },
+      record: { activities: [{ title: 'Retained activity title', applicationToPractice: 'Retained reflection', evidenceDescription: 'https://example.org/notes' }] },
     });
     expect(value(await app.operations.getState()).selectedPackage?.activities[0])
-      .toMatchObject({ title: 'Retained activity title', status: 'Completed', completionDate: '2024-01-15' });
+      .toMatchObject({ title: 'Retained activity title', applicationToPractice: 'Retained reflection', evidenceDescription: 'https://example.org/notes' });
   } finally {
     fixture.close();
   }
@@ -166,7 +175,7 @@ test('creating a goal during activity entry atomically links the shared goal wit
   expect(pkg.activities[0]).toMatchObject({ title: 'Consultation', goalIds: [] });
 });
 
-test('Step 3 requires all linked work, but supplementary drafts do not block readiness', async () => {
+test('Step 3 requires all linked content, but supplementary activities do not block readiness', async () => {
   const operations = open();
   let pkg = value(await operations.createYear(2024));
   expect(value(await operations.getPlanReadiness(pkg.id)).missing).toContain('Add at least one learning goal.');
@@ -176,13 +185,12 @@ test('Step 3 requires all linked work, but supplementary drafts do not block rea
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Shared consultation', goalIds: pkg.goals.map(goal => goal.id),
   }));
   expect(value(await operations.getPlanReadiness(pkg.id)).missing).toEqual([
-    'G1 needs completed supporting work.', 'G2 needs completed supporting work.',
-    'A1 must be Completed.', 'A1 needs evidence notes, a valid link, or a readable evidence file.', 'A1 needs an application-to-practice reflection.',
+    'A1 needs evidence notes or a readable evidence file.', 'A1 needs an application-to-practice reflection.',
   ]);
   const sharedId = pkg.activities[0].id;
   pkg = value(await operations.updateActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId: sharedId,
-    status: 'Completed', completionDate: '2024-06-15', evidenceDescription: 'Consultation notes', applicationToPractice: 'I changed my approach.',
+    evidenceDescription: 'Consultation notes', applicationToPractice: 'I changed my approach.',
   }));
   expect(value(await operations.getPlanReadiness(pkg.id))).toEqual({ ready: true, missing: [] });
   pkg = value(await operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Supplementary reading' }));
@@ -191,9 +199,11 @@ test('Step 3 requires all linked work, but supplementary drafts do not block rea
   pkg = value(await operations.updateActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId: supplementaryId, goalIds: [pkg.goals[0].id],
   }));
-  expect(value(await operations.getPlanReadiness(pkg.id)).missing).toContain('A2 must be Completed.');
+  expect(value(await operations.getPlanReadiness(pkg.id)).missing).toEqual([
+    'A2 needs evidence notes or a readable evidence file.', 'A2 needs an application-to-practice reflection.',
+  ]);
   pkg = value(await operations.updateActivity({
-    packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId: supplementaryId, goalIds: [], description: 'Still editable',
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId: supplementaryId, goalIds: [], title: 'Still editable',
   }));
   expect(value(await operations.getPlanReadiness(pkg.id)).ready).toBe(true);
   pkg = value(await operations.saveDraft({ packageId: pkg.id, expectedRevision: pkg.contentRevision, draft: {
@@ -202,50 +212,15 @@ test('Step 3 requires all linked work, but supplementary drafts do not block rea
   expect(value(await operations.getPlanReadiness(pkg.id)).missing).toEqual(['Enter a valid plan date.']);
 });
 
-test('evidence links validate offline and open only explicitly, with browser failures reported', async () => {
-  const root = storage();
-  const launched: string[] = [];
-  let browserFails = false;
-  const app = openApplication(root, { today: () => '2026-10-31' }, {
-    readDocument: () => new Uint8Array(),
-    openExternal: async url => { if (browserFails) throw new Error('No browser available'); launched.push(url); },
-  });
-  apps.push(app);
-  const operations = app.operations;
-  let pkg = value(await operations.createYear(2024));
-  pkg = value(await operations.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Supervision' }));
-  pkg = value(await operations.createActivity({
-    packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Consultation',
-    goalIds: [pkg.goals[0].id], status: 'Completed', completionDate: '2024-06-15',
-    evidenceLinks: ['https://example.org/notes', 'http://example.org/book'], applicationToPractice: 'Applied the learning.',
-  }));
-  expect(launched).toEqual([]);
-  expect(value(await operations.getPlanReadiness(pkg.id)).ready).toBe(true);
-  const activityId = pkg.activities[0].id;
-  for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'https://', 'https://user:password@example.org', 'https://example.org/a b']) {
-    expect(await operations.updateActivity({
-      packageId: pkg.id, expectedRevision: pkg.contentRevision, activityId, evidenceLinks: [url],
-    })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
-  }
-  expect(await operations.openEvidenceLink({ packageId: pkg.id, activityId, url: 'file:///etc/passwd' }))
-    .toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
-  expect(await operations.openEvidenceLink({ packageId: pkg.id, activityId, url: 'https://example.org/other' }))
-    .toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
-  expect(await operations.openEvidenceLink({ packageId: pkg.id, activityId, url: 'https://example.org/notes' })).toEqual({ ok: true, value: undefined });
-  expect(launched).toEqual(['https://example.org/notes']);
-  browserFails = true;
-  expect(await operations.openEvidenceLink({ packageId: pkg.id, activityId, url: 'https://example.org/notes' }))
-    .toMatchObject({ ok: false, error: { code: 'BROWSER', message: expect.stringContaining('No browser available') } });
-});
-
 test('activity edits change only Step 3 revisions; no-op relationships and invalid creation preserve saved work', async () => {
   const operations = open();
   let pkg = value(await operations.createYear(2024));
   pkg = value(await operations.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'First goal' }));
   pkg = value(await operations.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Second goal' }));
   for (const invalid of [
-    { title: ' ' }, { title: 'Wrong state', status: 'Cancelled' },
-    { title: 'Impossible date', status: 'Completed', completionDate: '2024-02-30' },
+    { title: ' ' }, { title: 'Removed description', description: 'No longer supported' },
+    { title: 'Removed state', status: 'Completed' }, { title: 'Removed date', completionDate: '2024-06-15' },
+    { title: 'Removed links', evidenceLinks: ['https://example.org/notes'] },
   ]) {
     expect(await operations.createActivity({
       packageId: pkg.id, expectedRevision: pkg.contentRevision, ...invalid,
@@ -259,9 +234,8 @@ test('activity edits change only Step 3 revisions; no-op relationships and inval
   const reviewRevision = pkg.reviewRevision;
   const activityId = pkg.activities[0].id;
   const edits = [
-    { title: 'Renamed activity' }, { description: 'Description' }, { status: 'In Progress' },
-    { status: 'Completed', completionDate: '2024-06-15' }, { evidenceDescription: 'Evidence notes' },
-    { evidenceLinks: ['https://example.org/notes'] }, { applicationToPractice: 'Application reflection' },
+    { title: 'Renamed activity' }, { evidenceDescription: 'Evidence notes' },
+    { applicationToPractice: 'Application reflection' },
     { goalIds: [pkg.goals[0].id] },
   ] as const;
   for (const patch of edits) {
