@@ -41,7 +41,8 @@ test('C dashboard export warns for blank drafts, keyboard confirms, and writes r
   await page.keyboard.press('Enter');
   const warning = page.getByRole('dialog', { name: 'Export annual forms' });
   await expect(warning).toContainText('Add your strengths.');
-  await expect(warning).toContainText('Step 1 is not manually completed.');
+  await expect(warning).toContainText('Review Code of Ethics.');
+  await expect(warning).not.toContainText(/manual|submission date/i);
   await expect(warning).toContainText('missing fields left blank');
   expect(existsSync(path)).toBe(false);
   await warning.getByRole('button', { name: 'Export draft PDF', exact: true }).focus();

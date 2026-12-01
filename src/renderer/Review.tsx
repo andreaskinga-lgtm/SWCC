@@ -6,9 +6,9 @@ import { ReviewSession } from './review-session.js';
 import type { StepFeedback } from '../shared/workflow.js';
 import { useActionFeedback } from './action-feedback.js';
 
-export function Review({ packageId, year, operations, session, feedback, complete, busy }: {
+export function Review({ packageId, year, operations, session, feedback, busy }: {
   packageId: string; year: number; operations: DesktopOperations; session: ReviewSession;
-  feedback: StepFeedback; complete: () => void; busy: boolean;
+  feedback: StepFeedback; busy: boolean;
 }) {
   const { showFeedback } = useActionFeedback();
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -35,7 +35,7 @@ export function Review({ packageId, year, operations, session, feedback, complet
     </section>}
     {!state && <p role="status">Opening this year’s review…</p>}
     {state && <div className="review-layout"><aside className="review-sections">
-      <h2>Section checklist</h2><p className="quiet">Sections are checked when all their pages are viewed. Confirm completion below.</p>
+      <h2>Section checklist</h2><p className="quiet">Sections are checked when all their pages are viewed. This step completes automatically after all sections and the required resources are reviewed.</p>
       <div className="review-list">{state.readiness.sections.map(section => <div className="review-row" key={section.id}>
         <button type="button" className={section.pages.some(page => page === state.page) ? 'reading' : ''}
           aria-label={`${section.label} — ${section.checked ? 'reviewed' : 'not reviewed'}`}
@@ -54,12 +54,8 @@ export function Review({ packageId, year, operations, session, feedback, complet
         {state.resourcesLaunchedAt && <><p className="resources-checked">✓ Default-browser launch recorded: <time dateTime={state.resourcesLaunchedAt}>{new Date(state.resourcesLaunchedAt).toLocaleString()}</time></p>
           <button className="text-button" disabled={snapshot.status === 'Saving'} onClick={() => session.resetResources()}>Reset resources action</button></>}
       </section>
-      <section className="review-readiness" aria-label="Step 1 application readiness"><h3>Step 1 · <span role="status" aria-label="Step 1 readiness">{feedback.status}</span></h3>
-        {!state.readiness.ready && <ul>{state.readiness.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-        {feedback.status === 'Completed' && <p>Rereading does not reopen this step.</p>}
-        <button type="button" className="secondary" disabled={busy} aria-label="Complete Step 1" onClick={complete}>
-          {feedback.status === 'Completed' ? 'Confirm Step 1 again' : 'Complete Step 1'}
-        </button>
+      <section className="review-readiness" aria-label="Step 1 application readiness"><h3>Step 1 · <span role="status" aria-label="Step 1 readiness">{feedback.ready ? 'Complete' : 'Incomplete'}</span></h3>
+        {!feedback.ready && <ul>{feedback.missing.map(item => <li key={item}>{item}</li>)}</ul>}
       </section>
     </aside><PdfReader key={packageId} operations={operations} position={state} onPosition={(page, offset, zoom) => session.move(page, offset, zoom)} onVisit={page => session.visit(page)} /></div>}
   </>;

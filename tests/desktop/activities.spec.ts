@@ -157,9 +157,9 @@ test('C learning map edits one shared activity from either goal, keeps supplemen
   await page.getByLabel('Plan date').fill('2023-12-31');
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
   expect(await page.getByLabel('Step 3 missing items').allTextContents()).toEqual([]);
-  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Ready');
+  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Complete');
   await addActivity('Supplementary reading');
-  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Ready');
+  await expect(page.getByRole('status', { name: 'Step 3 readiness' })).toHaveText('Complete');
   await page.setViewportSize({ width: 620, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const g1 = page.getByRole('button', { name: 'Edit A1 from G1', exact: true });
@@ -709,7 +709,7 @@ test('latest rapid activity and page intents cancel stale native callbacks witho
   await expect(page.getByRole('button', { name: 'Select activity A2', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('article', { name: 'Activity editor A2', exact: true })).toBeVisible();
 
-  const review = page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true });
+  const review = page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true });
   const assessment = page.getByRole('navigation').getByRole('button', { name: 'Self-assessment', exact: true });
   await review.click();
   await expect(review).toBeEnabled();

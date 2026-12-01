@@ -154,7 +154,7 @@ export function rendererOperations(): DesktopOperations {
     updateGoal: unexpected('updateGoal'), deleteGoal: unexpected('deleteGoal'),
     deleteActivity: unexpected('deleteActivity'),
     deleteYear: unexpected('deleteYear'), getWorkflow: unexpected('getWorkflow'),
-    getPlanReadiness: unexpected('getPlanReadiness'), completeStep: unexpected('completeStep'),
+    getPlanReadiness: unexpected('getPlanReadiness'),
     recordDeclaration: unexpected('recordDeclaration'), recordReviewVisits: unexpected('recordReviewVisits'),
     resetReviewSection: unexpected('resetReviewSection'), resetReviewResources: unexpected('resetReviewResources'),
     launchReviewResources: unexpected('launchReviewResources'),

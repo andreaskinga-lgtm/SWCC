@@ -3,7 +3,6 @@ import type {
   Activity, ApplicationOperations, EvidenceAttachment, EvidencePreview, Goal, YearPackage,
 } from '../shared/application.js';
 import { evaluatePlanReadiness } from '../shared/plan.js';
-import { currentCompletion } from '../shared/workflow.js';
 import type { DraftSession } from './draft-session.js';
 import { DateField, Dialog, GoalCreateDialog, GoalDeleteDialog } from './assessment-screen.js';
 import { EvidencePreviewDialog } from './EvidencePreview.js';
@@ -11,19 +10,14 @@ import { useActionFeedback } from './action-feedback.js';
 import { isRecordRevealAnimationEnd } from './record-reveal.js';
 import './plan.css';
 
-export function PlanReadinessPanel({ pkg, readableEvidenceActivityIds = new Set<string>(), complete, busy }: {
-  pkg: YearPackage; readableEvidenceActivityIds?: ReadonlySet<string>; complete: () => void; busy: boolean;
+export function PlanReadinessPanel({ pkg, readableEvidenceActivityIds = new Set<string>() }: {
+  pkg: YearPackage; readableEvidenceActivityIds?: ReadonlySet<string>;
 }) {
   const readiness = evaluatePlanReadiness(pkg, undefined, readableEvidenceActivityIds);
-  const completed = currentCompletion(pkg, 'plan');
   return <section className={`readiness-panel ${readiness.ready ? 'ready' : ''}`} aria-labelledby="plan-readiness-title">
     <div className="readiness-heading"><h2 id="plan-readiness-title">Step 3 · Development plan</h2>
-      <span className={`readiness-status ${readiness.ready ? 'ready' : ''}`} role="status" aria-label="Step 3 readiness">{completed ? 'Completed' : readiness.ready ? 'Ready' : 'In progress'}</span></div>
+      <span className={`readiness-status ${readiness.ready ? 'ready' : ''}`} role="status" aria-label="Step 3 readiness">{readiness.ready ? 'Complete' : 'Incomplete'}</span></div>
     {!readiness.ready && <ul className="readiness-missing" aria-label="Step 3 missing items">{readiness.missing.map(item => <li key={item}>{item}</li>)}</ul>}
-    {completed && <p>Changes to goals, the plan, or activities can reopen this step.</p>}
-    <button type="button" className="secondary" disabled={busy} aria-label="Complete Step 3" onClick={complete}>
-      {completed ? 'Confirm Step 3 again' : 'Complete Step 3'}
-    </button>
   </section>;
 }
 
@@ -293,12 +287,11 @@ function ActivityEditor({ activity, pkg, session, operations, addGoal, evidence,
   </article>;
 }
 
-export function PlanScreen({ pkg, session, operations, selectedId, select, onSelectActivity, recordRequested, clearRecordRequest, evidence, evidenceError, evidenceLoaded, refreshEvidence, reportError, complete, busy, flushEdits, motionDisabled }: {
+export function PlanScreen({ pkg, session, operations, selectedId, select, onSelectActivity, recordRequested, clearRecordRequest, evidence, evidenceError, evidenceLoaded, refreshEvidence, reportError, flushEdits, motionDisabled }: {
   pkg: YearPackage; session: DraftSession; operations: ApplicationOperations; selectedId: string | null;
   select: (id: string | null) => void; onSelectActivity: (id: string) => void;
   recordRequested: boolean; clearRecordRequest: () => void;
   evidence: EvidenceAttachment[]; evidenceError: string; evidenceLoaded: boolean; refreshEvidence: () => Promise<EvidenceAttachment[]>;
-  complete: () => void; busy: boolean;
   reportError: (message: string) => void;
   flushEdits: () => Promise<void>;
   motionDisabled: boolean;
@@ -350,7 +343,7 @@ export function PlanScreen({ pkg, session, operations, selectedId, select, onSel
       <DateField pkg={pkg} session={session} field="planDate" label="Plan date" />
       <PlanReadinessPanel pkg={pkg}
         readableEvidenceActivityIds={new Set(evidence.filter(entry => entry.integrity === 'readable').map(entry => entry.activityId))}
-        complete={complete} busy={busy} /></aside>
+        /></aside>
       {activity ? <ActivityEditor key={activity.id} activity={activity} pkg={pkg} session={session} operations={operations}
         addGoal={() => setCreatingGoal({ activityId: activity.id })} evidence={evidence} evidenceError={evidenceError}
         evidenceLoaded={evidenceLoaded} refreshEvidence={refreshEvidence} onDeleted={select} reportError={reportError} flushEdits={flushEdits} />

@@ -14,7 +14,9 @@ Built with Electron, React, TypeScript and SQLite, it runs on Windows and macOS.
 - Use an integrated desktop header with native macOS window buttons and softened Windows
   controls. Closing the window still saves pending drafts before quitting.
 
-SWCC records declaration dates but does not submit declarations or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
+Sections complete automatically when their current requirements are met, and become incomplete if required content is removed. An annual package is Complete when all three sections are complete; no manual confirmation or external submission date is needed. Incomplete packages require explicit draft confirmation for PDF and portfolio exports.
+
+SWCC records declaration dates separately but does not submit declarations or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
 
 ## Get the app
 

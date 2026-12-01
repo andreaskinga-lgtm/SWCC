@@ -197,13 +197,6 @@ export function createPrototypeOperations() {
     },
     getPlanReadiness: async id => ok(evaluatePlanReadiness(record(id))),
     getWorkflow: async id => ok(evaluateWorkflow(record(id), reviews.get(id)!)),
-    completeStep: async input => {
-      const pkg = record(input.packageId);
-      const step = evaluateWorkflow(pkg, reviews.get(pkg.id)!).steps[input.step];
-      if (!step.ready) return { ok: false, error: { code: 'NOT_READY', message: 'Finish the missing items first.', missing: step.missing } };
-      pkg.stepCompletions[input.step] = { completedRevision: step.relevantRevision, completedAt: new Date().toISOString() };
-      return touch(pkg, []);
-    },
     recordDeclaration: async input => {
       const pkg = record(input.packageId); pkg.declarationDate = input.date;
       pkg.declarationRecordedAt = new Date().toISOString();

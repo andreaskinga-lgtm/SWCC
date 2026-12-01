@@ -463,7 +463,7 @@ test('full backup preserves all years and WAL records in a portable ZIP with ori
   value(await operations.recordReviewVisits({ packageId: pkg.id, pages: [2, 4, 48] }));
   value(await operations.saveReviewPosition({ packageId: pkg.id, page: 48, offset: 0.25, zoom: 125 }));
   value(await operations.launchReviewResources(pkg.id));
-  pkg = value(await operations.completeStep({ packageId: pkg.id, step: 'assessment', expectedRevision: pkg.assessmentRevision }));
+  expect(value(await operations.getWorkflow(pkg.id)).steps.assessment.status).toBe('Completed');
   pkg = value(await operations.recordDeclaration({
     packageId: pkg.id, date: '2024-06-10', expectedRevision: pkg.contentRevision, confirmIncomplete: true,
   }));

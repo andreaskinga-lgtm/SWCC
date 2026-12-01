@@ -11,22 +11,16 @@ export interface StepCompletion {
   completedRevision: number | null;
   completedAt: string | null;
 }
-export interface StepFeedback extends StepCompletion {
+export interface StepFeedback {
   ready: boolean;
   missing: string[];
   relevantRevision: number;
-  status: 'Draft' | 'In Progress' | 'Ready' | 'Completed';
+  status: 'Draft' | 'In Progress' | 'Completed';
 }
 export interface AnnualWorkflow {
   packageId: string;
   status: PackageStatus;
   steps: Record<AnnualStep, StepFeedback>;
-}
-export interface CompleteStep {
-  packageId: string;
-  step: AnnualStep;
-  /** The step's relevant revision, not the package content revision. */
-  expectedRevision: number;
 }
 export interface RecordDeclaration {
   packageId: string;
@@ -36,16 +30,6 @@ export interface RecordDeclaration {
 }
 export function relevantRevision(pkg: YearPackage, step: AnnualStep): number {
   return pkg[`${step}Revision`];
-}
-export function currentCompletion(pkg: YearPackage, step: AnnualStep): boolean {
-  const completion = pkg.stepCompletions[step];
-  return completion.completedAt !== null && completion.completedRevision === relevantRevision(pkg, step);
-}
-export function packageStatus(pkg: YearPackage, review: ReviewProgress): PackageStatus {
-  if (pkg.declarationDate && ANNUAL_STEPS.every(step => currentCompletion(pkg, step))) return 'Complete';
-  return pkg.contentRevision > 0 || pkg.reviewRevision > 0 || review.visitedPages.length > 0
-    || review.resourcesLaunchedAt || pkg.declarationDate || ANNUAL_STEPS.some(step => pkg.stepCompletions[step].completedAt)
-    ? 'In Progress' : 'Draft';
 }
 export function evaluateWorkflow(
   pkg: YearPackage,
@@ -64,9 +48,11 @@ export function evaluateWorkflow(
     plan: pkg.planRevision > 0,
   };
   const feedback = (step: AnnualStep): StepFeedback => ({
-    ...checks[step], ...pkg.stepCompletions[step], relevantRevision: relevantRevision(pkg, step),
-    status: currentCompletion(pkg, step) ? 'Completed' : checks[step].ready ? 'Ready' : progress[step] ? 'In Progress' : 'Draft',
+    ...checks[step], relevantRevision: relevantRevision(pkg, step),
+    status: checks[step].ready ? 'Completed' : progress[step] ? 'In Progress' : 'Draft',
   });
-  return { packageId: pkg.id, status: packageStatus(pkg, review),
+  const status = ANNUAL_STEPS.every(step => checks[step].ready) ? 'Complete'
+    : pkg.contentRevision > 0 || Object.values(progress).some(Boolean) || pkg.declarationDate ? 'In Progress' : 'Draft';
+  return { packageId: pkg.id, status,
     steps: { review: feedback('review'), assessment: feedback('assessment'), plan: feedback('plan') } };
 }

@@ -60,8 +60,7 @@ async function expectAssessmentTabOrder(goalRefs: string[]) {
     await page.keyboard.press('Tab');
     await expect(page.getByLabel(`Goal description ${ref} (optional - will not be included in exports)`)).toBeFocused();
   }
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Complete Step 2', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: /Complete Step|Confirm Step/ })).toHaveCount(0);
 }
 
 test('assessment readiness and shared goals persist across both views and restart', async () => {
@@ -76,7 +75,7 @@ test('assessment readiness and shared goals persist across both views and restar
   const readiness = page.getByRole('complementary', { name: 'Self-assessment readiness' });
   const goals = page.getByRole('region', { name: 'Learning goals' });
   const standards = page.getByRole('group', { name: 'Relevant annual standards' });
-  await expect(status).toHaveText('In progress');
+  await expect(status).toHaveText('Incomplete');
   await expect(standards.getByRole('checkbox')).toHaveCount(12);
   await expect(writing.getByRole('region', { name: 'Learning goals' })).toHaveCount(1);
   const wideWriting = await writing.boundingBox();
@@ -103,7 +102,7 @@ test('assessment readiness and shared goals persist across both views and restar
   await page.getByLabel('Strengths').fill('   ');
   await page.getByLabel('Learning needs and interests').fill('\n\t ');
   await standards.getByRole('checkbox', { name: 'Code of Ethics' }).check();
-  await expect(status).toHaveText('In progress');
+  await expect(status).toHaveText('Incomplete');
   await expect(page.getByText('Add your strengths.', { exact: true })).toBeVisible();
   await expect(page.getByText('Describe your learning needs and interests.', { exact: true })).toBeVisible();
 
@@ -115,7 +114,7 @@ test('assessment readiness and shared goals persist across both views and restar
   await assessmentDialog.getByLabel('Goal title').fill('Build reflective supervision practice');
   await assessmentDialog.getByLabel('Description (optional - will not be included in exports)').fill('Seek structured consultation after complex cases.');
   await assessmentDialog.getByRole('button', { name: 'Add goal', exact: true }).click();
-  await expect(status).toHaveText('Ready');
+  await expect(status).toHaveText('Complete');
   await expect(page.getByLabel('Goal title G1')).toHaveValue('Build reflective supervision practice');
   await expect(page.getByLabel('Goal title G1')).toHaveAttribute('spellcheck', 'true');
 

@@ -21,15 +21,14 @@ export function AnnualWorkflowPanel({ pkg, workflow, busy, navigate, declare, ex
       return <li className="annual-step" key={step}>
         <div className="annual-step-heading"><span className="step-number">{index + 1}</span>
           <button className="text-button" disabled={busy} onClick={() => navigate(step)}>{labels[step]}</button></div>
-        <span className={`readiness-status ${feedback.ready ? 'ready' : ''}`} role="status" aria-label={`Step ${index + 1} readiness`}>{feedback.status}</span>
+        <span className={`readiness-status ${feedback.ready ? 'ready' : ''}`} role="status" aria-label={`Step ${index + 1} readiness`}>{feedback.ready ? 'Complete' : 'Incomplete'}</span>
         {feedback.missing.length ? <ul className="workflow-missing" aria-label={`Step ${index + 1} missing items`}>
           {feedback.missing.map(item => <li key={item}>{item}</li>)}
         </ul> : null}
-        {feedback.completedAt && <small>{feedback.status === 'Completed' ? 'Manually confirmed' : 'Previous confirmation; relevant edits reopened this step'}:
-          {' '}<time dateTime={feedback.completedAt}>{new Date(feedback.completedAt).toLocaleString()}</time></small>}
       </li>;
     })}</ol>
     <section className="declaration-card"><h3>External renewal declaration</h3>
+      <p>Recording a date does not complete these steps. SWCC does not submit or verify renewal declarations.</p>
       <p>{pkg.declarationDate ? `Submission date recorded: ${pkg.declarationDate}` : 'Record the actual date after submitting through the College’s renewal process.'}</p>
       {pkg.declarationRecordedAt && <small>Recorded in SWCC (UTC): <time dateTime={pkg.declarationRecordedAt}>{pkg.declarationRecordedAt}</time></small>}
       <button className="text-button" disabled={busy} onClick={declare}>{pkg.declarationDate ? 'Edit recorded date' : 'Record submission date'}</button>

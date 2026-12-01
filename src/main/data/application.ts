@@ -14,7 +14,7 @@ import { activityOperations, getActivities } from './activities.js';
 import { evaluatePlanReadiness } from '../../shared/plan.js';
 import { evidenceOperations, EvidenceCleanupFailure, recoverEvidenceDeletions } from './evidence.js';
 import type { EvidenceSystem } from './evidence.js';
-import { ANNUAL_STEPS, evaluateWorkflow, packageStatus } from '../../shared/workflow.js';
+import { ANNUAL_STEPS, evaluateWorkflow } from '../../shared/workflow.js';
 import type { AnnualStep, StepCompletion } from '../../shared/workflow.js';
 import { formsExportWarnings } from '../../shared/forms.js';
 import { exportAnnualForms } from '../export/forms.js';
@@ -190,7 +190,8 @@ export function openApplication(
     return {
       years: (database.prepare('SELECT id, year, content_revision AS contentRevision FROM year_packages ORDER BY year DESC')
         .all() as Omit<AppState['years'][number], 'status'>[]).map(row => ({
-        ...row, status: packageStatus(getPackage(row.id), readReviewProgress(database, row.id)),
+        ...row, status: evaluateWorkflow(getPackage(row.id), readReviewProgress(database, row.id),
+          today(), evidence.readableActivityIds(row.id)).status,
       })),
       selectedPackage: meta.selectedPackageId ? getPackage(meta.selectedPackageId) : null,
       acknowledgedAt: meta.acknowledgedAt,
@@ -427,22 +428,6 @@ export function openApplication(
       identifier(id);
       return evaluateWorkflow(getPackage(id), readReviewProgress(database, id), today(), evidence.readableActivityIds(id));
     }),
-    completeStep: input => operation(() => database.transaction(() => {
-      const request = validateGoalRequest(input, ['packageId', 'step', 'expectedRevision']);
-      if (!ANNUAL_STEPS.includes(request.step as AnnualStep)) fail('VALIDATION', 'Choose an annual step to complete.');
-      const record = getPackage(input.packageId);
-      const step = evaluateWorkflow(record, readReviewProgress(database, record.id), today(), evidence.readableActivityIds(record.id)).steps[input.step];
-      if (step.relevantRevision !== input.expectedRevision) fail('CONFLICT', 'This step changed. Review its current readiness before completing it.');
-      if (!step.ready) throw new ApplicationFailure({
-        code: 'NOT_READY', message: `This step is not ready. ${step.missing.join(' ')}`, missing: step.missing,
-      });
-      if (step.status === 'Completed') return record;
-      database.prepare(`INSERT INTO step_completions(package_id, step, completed_revision, completed_at) VALUES(?, ?, ?, ?)
-        ON CONFLICT(package_id, step) DO UPDATE SET completed_revision = excluded.completed_revision, completed_at = excluded.completed_at`)
-        .run(record.id, input.step, step.relevantRevision, now());
-      database.prepare('UPDATE app_metadata SET data_revision = data_revision + 1 WHERE id = 1').run();
-      return getPackage(record.id);
-    }).immediate()),
     recordDeclaration: input => operation(() => database.transaction(() => {
       const request = validateGoalRequest(input, ['packageId', 'date', 'expectedRevision', 'confirmIncomplete']);
       if (typeof request.date !== 'string' || !validDate(request.date))
@@ -456,7 +441,7 @@ export function openApplication(
       if (incomplete.length && !input.confirmIncomplete) throw new ApplicationFailure({
         code: 'CONFIRMATION_REQUIRED',
         message: 'Your application steps are incomplete. You may still record an external submission that already happened. SWCC does not submit or verify declarations.',
-        missing: incomplete.map(step => `${step} is not manually completed.`),
+        missing: incomplete.flatMap(step => workflow.steps[step].missing),
       });
       if (record.declarationDate === input.date) return record;
       const timestamp = now();
@@ -667,7 +652,7 @@ export function openApplication(
   };
   const protectedOperations = [
     'chooseOutputFolder', 'clearOutputFolder',
-    'completeStep', 'recordDeclaration', 'createYear', 'openYear', 'saveDraft', 'createGoal', 'updateGoal',
+    'recordDeclaration', 'createYear', 'openYear', 'saveDraft', 'createGoal', 'updateGoal',
     'deleteGoal', 'createActivity', 'updateActivity', 'deleteActivity', 'deleteYear',
     'importEvidence', 'replaceEvidence', 'removeEvidence', 'acknowledgeStorage', 'exportForms',
     'saveReviewPosition', 'recordReviewVisits', 'resetReviewSection', 'launchReviewResources', 'resetReviewResources',

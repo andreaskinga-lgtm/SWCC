@@ -503,10 +503,7 @@ test.each(['fresh installation', 'populated replacement'])('%s reproduces all st
   value(await operations.recordReviewVisits({ packageId: pkg.id, pages: Array.from({ length: 48 }, (_, index) => index + 1) }));
   value(await operations.launchReviewResources(pkg.id));
   value(await operations.saveReviewPosition({ packageId: pkg.id, page: 38, offset: 0.5, zoom: 125 }));
-  for (const step of ['review', 'assessment', 'plan'] as const) {
-    const workflow = value(await operations.getWorkflow(pkg.id));
-    pkg = value(await operations.completeStep({ packageId: pkg.id, step, expectedRevision: workflow.steps[step].relevantRevision }));
-  }
+  expect(value(await operations.getWorkflow(pkg.id)).status).toBe('Complete');
   // The second year's blank dates and incomplete state must not be repaired into completed records.
   let past = value(await operations.openYear(value(await operations.getState()).years.find(year => year.year === 2025)!.id));
   past = value(await operations.saveDraft({ packageId: past.id, expectedRevision: past.contentRevision,
@@ -854,14 +851,14 @@ test('failed staging cleanup remains an actionable failure and can be retried wi
   await f.unchanged();
 });
 
-test('current manual completion cannot claim a step whose saved records never satisfy readiness', async () => {
+test('legacy confirmations do not prevent inspecting a backup with currently incomplete content', async () => {
   const f = await fixture();
   f.tamperDatabase(`INSERT INTO step_completions SELECT id, 'plan', plan_revision, '2026-10-31T12:00:00.000Z'
     FROM year_packages WHERE year = 2025`);
   await f.save();
   const result = await f.operations.inspectFullBackup();
   if (result.ok) await f.operations.cancelRestorePreview();
-  expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/completion.*readiness/i) } });
+  expect(result).toMatchObject({ ok: true, value: { cancelled: false } });
   await f.unchanged();
 });
 
@@ -888,10 +885,7 @@ test('a genuine completed annual package and declaration remain valid in the pre
   }));
   value(await operations.recordReviewVisits({ packageId: pkg.id, pages: Array.from({ length: 48 }, (_, i) => i + 1) }));
   value(await operations.launchReviewResources(pkg.id));
-  for (const step of ['review', 'assessment', 'plan'] as const) {
-    const workflow = value(await operations.getWorkflow(pkg.id));
-    pkg = value(await operations.completeStep({ packageId: pkg.id, step, expectedRevision: workflow.steps[step].relevantRevision }));
-  }
+  expect(value(await operations.getWorkflow(pkg.id)).status).toBe('Complete');
   value(await operations.recordDeclaration({ packageId: pkg.id, expectedRevision: pkg.contentRevision, date: '2024-12-31' }));
   value(await operations.createFullBackup());
   const before = value(await operations.getState());
