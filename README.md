@@ -28,6 +28,9 @@ readable width; narrow windows place the PDF above the checklist. Zoom from 75%
 to 200% in 25-point steps relative to that fitted width. Resizing keeps your
 selected zoom, page and approximate reading passage. Saved zoom values use this
 same responsive baseline, and enlarged pages scroll inside the reader.
+The reader uses the remaining window height beneath the heading and toolbar.
+In narrow or very short windows, scroll the screen to reach the checklist and
+other controls; scroll inside the PDF to continue reading the document.
 
 SWCC does not collect external renewal declarations or submission dates, submit declarations, or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
 
