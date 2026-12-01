@@ -5,8 +5,9 @@ import { reviewMigration } from './review-migration.js';
 import { activitiesMigration } from './activities-migration.js';
 import { evidenceMigration } from './evidence-migration.js';
 import { completionMigration } from './completion-migration.js';
+import { evidenceNamesMigration } from './evidence-names-migration.js';
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 const migrations = [
   `
   CREATE TABLE year_packages (
@@ -46,6 +47,7 @@ const migrations = [
   activitiesMigration,
   evidenceMigration,
   completionMigration,
+  evidenceNamesMigration,
 ];
 
 export function migrate(db: Database.Database) {
@@ -66,12 +68,15 @@ export function migrate(db: Database.Database) {
         db.exec(activitiesMigration);
         db.exec(evidenceMigration);
         db.exec(completionMigration);
+        evidenceNamesMigration(db);
         db.pragma(`user_version = ${SCHEMA_VERSION}`);
         return;
       }
     }
     for (let index = version; index < migrations.length; index++) {
-      db.exec(migrations[index]);
+      const migration = migrations[index];
+      if (typeof migration === 'string') db.exec(migration);
+      else migration(db);
       db.pragma(`user_version = ${index + 1}`);
     }
   })();

@@ -7,6 +7,7 @@ import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from '
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type Database from 'better-sqlite3';
+import { assignEvidenceName } from './evidence-names.js';
 import type {
   EvidenceActionRequest, EvidenceAttachment, EvidenceImportOutcome,
   EvidenceIntegrity, EvidencePreview, EvidenceRequest, OperationError, RemoveEvidenceRequest,
@@ -309,6 +310,12 @@ export function evidenceOperations(
     return db.prepare(`${rowSelect} WHERE package_id = ? ORDER BY reference_number`).all(packageId) as EvidenceRow[];
   }
 
+  function assignedName(packageId: string, originalName: string, type: string, excludingId?: string): string {
+    const occupied = new Set(rowsForPackage(packageId)
+      .filter(row => row.id !== excludingId).map(row => row.originalName.toLowerCase()));
+    return assignEvidenceName(originalName, type, occupied);
+  }
+
   function rowFor(input: EvidenceActionRequest): EvidenceRow {
     const row = db.prepare(`${rowSelect} WHERE id = ? AND package_id = ? AND activity_id = ?`)
       .get(input.evidenceId, input.packageId, input.activityId) as EvidenceRow | undefined;
@@ -479,6 +486,7 @@ export function evidenceOperations(
     try {
       created = db.transaction(() => {
         const { pkg, activity } = assertCurrentPackage(request.packageId, request.activityId, request.expectedRevision);
+        const name = assignedName(pkg.id, source.originalName, source.type);
         const counter = db.prepare("SELECT next_number AS nextNumber FROM reference_counters WHERE package_id = ? AND kind = 'E'")
           .get(request.packageId) as { nextNumber: number } | undefined;
         if (!counter) fail('STORAGE', 'The evidence reference counter is missing. Preserve this dataset and retry after recovery.');
@@ -491,7 +499,7 @@ export function evidenceOperations(
         db.prepare(`INSERT INTO evidence_attachments(
           id, package_id, activity_id, reference_number, original_filename, managed_path, type, byte_count, sha256, imported_at
         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-          id, request.packageId, request.activityId, counter.nextNumber, source.originalName, managedPath,
+          id, request.packageId, request.activityId, counter.nextNumber, name, managedPath,
           source.type, copied.byteCount, copied.sha256, importedAt,
         );
         db.prepare("UPDATE reference_counters SET next_number = next_number + 1 WHERE package_id = ? AND kind = 'E'")
@@ -532,6 +540,7 @@ export function evidenceOperations(
       updated = db.transaction(() => {
         const { pkg, activity } = assertCurrentPackage(request.packageId, request.activityId, request.expectedRevision);
         const current = rowFor(request);
+        const name = assignedName(pkg.id, source.originalName, source.type, current.id);
         const managedPath = `${pkg.year}/E${current.referenceNumber}-${randomUUID()}.${source.type}`;
         const finalPath = managedFilePath(managedPath);
         if (!finalPath) fail('STORAGE', 'SWCC could not allocate a safe managed evidence location.');
@@ -540,7 +549,7 @@ export function evidenceOperations(
         const importedAt = now();
         db.prepare(`UPDATE evidence_attachments SET original_filename = ?, managed_path = ?, type = ?,
           byte_count = ?, sha256 = ?, imported_at = ? WHERE id = ? AND package_id = ? AND activity_id = ?`)
-          .run(source.originalName, managedPath, source.type, copied.byteCount, copied.sha256, importedAt,
+          .run(name, managedPath, source.type, copied.byteCount, copied.sha256, importedAt,
             request.evidenceId, request.packageId, request.activityId);
         advanceEvidenceRevision(request.packageId, activity.id, importedAt);
         return {

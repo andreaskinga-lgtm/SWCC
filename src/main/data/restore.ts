@@ -24,6 +24,9 @@ import { MAX_EVIDENCE_BYTES, SUPPORTED_EVIDENCE_EXTENSIONS } from './evidence.js
 import type { storageLayout } from './storage.js';
 import { getActivities } from './activities.js';
 import { readReviewProgress } from './review.js';
+import { validateEvidenceNames } from './evidence-names.js';
+
+const LEGACY_BACKUP_SCHEMA_VERSION = 7;
 
 export interface RestoreSystem {
   chooseArchive: () => Promise<string | null>;
@@ -151,7 +154,8 @@ export function manifestFrom(bytes: Buffer): FullBackupManifest {
   object(manifest, ['kind', 'archiveVersion', 'schemaVersion', 'appId', 'sourceSetId', 'createdAt', 'dataRevision', 'files']);
   if (manifest.kind !== 'full-backup') throw new Error('This archive is not a full-app backup.');
   if (manifest.archiveVersion !== 1) throw new Error('This backup archive version is unsupported. Use a compatible SWCC build.');
-  if (manifest.schemaVersion !== SCHEMA_VERSION) throw new Error(`Unsupported backup schema. This build inspects schema ${SCHEMA_VERSION} only; use a compatible SWCC build.`);
+  if (manifest.schemaVersion !== SCHEMA_VERSION && manifest.schemaVersion !== LEGACY_BACKUP_SCHEMA_VERSION)
+    throw new Error(`Unsupported backup schema. This build inspects schemas ${LEGACY_BACKUP_SCHEMA_VERSION} and ${SCHEMA_VERSION}; use a compatible SWCC build.`);
   if (manifest.appId !== 'org.swcc.desktop') throw new Error('This archive belongs to a different application.');
   if (manifest.sourceSetId !== SOURCE_SET_ID) throw new Error('The backup source set is incompatible with the supplied SWCC documents.');
   if (!validInstant(manifest.createdAt))
@@ -244,7 +248,7 @@ export async function inspectArchive(
     }
     if (manifestSize !== manifestEntry.uncompressedSize)
       throw new Error('The actual manifest size disagrees with ZIP metadata.');
-    const manifest = manifestFrom(Buffer.concat(chunks));
+    let manifest = manifestFrom(Buffer.concat(chunks));
     if (entries.size !== manifest.files.length + 1 || manifest.files.some(file => !entries.has(file.path)))
       throw new Error('The archive inventory has missing or undeclared files. No files may be silently omitted.');
     const root = await realpath(dirname(paths.dataset));
@@ -297,6 +301,10 @@ export async function inspectArchive(
     progress.phase = 'validating';
     report({ ...progress });
     const backup = validateDataset(directory, manifest, signal, true);
+    if (manifest.schemaVersion < SCHEMA_VERSION) {
+      manifest = upgradeInspectedDataset(directory, manifest);
+      validateDataset(directory, manifest, signal, true);
+    }
     signal.throwIfAborted();
     return { directory, manifest, preview: { id: basename(directory), fileName: basename(archive), createdAt: manifest.createdAt, backup, current: current() } };
   } catch (error) {
@@ -306,6 +314,26 @@ export async function inspectArchive(
     }
     throw error;
   } finally { zip.close(); }
+}
+
+function upgradeInspectedDataset(directory: string, manifest: FullBackupManifest): FullBackupManifest {
+  const path = join(directory, 'database.sqlite');
+  const db = new Database(path, { fileMustExist: true });
+  let dataRevision: number;
+  try {
+    db.pragma('trusted_schema = OFF');
+    db.pragma('foreign_keys = ON');
+    db.pragma('journal_mode = DELETE');
+    migrate(db);
+    dataRevision = (db.prepare('SELECT data_revision AS revision FROM app_metadata WHERE id = 1').get() as { revision: number }).revision;
+  } finally { db.close(); }
+  const fd = openSync(path, 'r+');
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+  return {
+    ...manifest, schemaVersion: SCHEMA_VERSION, dataRevision,
+    files: manifest.files.map(file => file.path === 'database.sqlite'
+      ? { path: file.path, byteCount: lstatSync(path).size, sha256: hashFile(path) } : file),
+  };
 }
 
 export function validateDataset(directory: string, manifest: FullBackupManifest, signal = new AbortController().signal, verifyDatabaseBytes = false): DatasetSummary {
@@ -326,6 +354,11 @@ export function validateDataset(directory: string, manifest: FullBackupManifest,
         throw new Error('The staged database failed its integrity or relationship check.');
       if (db.pragma('user_version', { simple: true }) !== manifest.schemaVersion)
         throw new Error('The database schema version disagrees with the manifest.');
+      if (manifest.schemaVersion === SCHEMA_VERSION) {
+        validateEvidenceNames(db.prepare(`SELECT package_id AS packageId,
+          original_filename AS originalName, type FROM evidence_attachments`).iterate() as
+          Iterable<{ packageId: string; originalName: string; type: string }>);
+      }
       if (db.prepare('SELECT 1 FROM year_packages WHERE source_set_id != ?').get(SOURCE_SET_ID))
         throw new Error('The database contains an incompatible source set.');
       const meta = db.prepare('SELECT data_revision AS revision FROM app_metadata WHERE id = 1').get() as { revision: number } | undefined;

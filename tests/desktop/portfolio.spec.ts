@@ -124,7 +124,7 @@ test('C dashboard keyboard portfolio export consumes latest edits and writes rea
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, source);
   await editor.getByRole('button', { name: 'Import evidence file', exact: true }).click();
-  await expect(editor).toContainText('CON.txt');
+  await expect(editor).toContainText('_CON.txt');
   const reflection = 'Appliquer la réflexion. REFLECTION-END';
   await editor.getByLabel('Application to practice').fill(reflection);
   await page.getByRole('navigation').getByRole('button', { name: 'Self-assessment', exact: true }).click();
@@ -149,7 +149,7 @@ test('C dashboard keyboard portfolio export consumes latest edits and writes rea
   expect(zip.get('evidence-index.txt')?.toString()).toContain('A1 | E1');
   const manifest = JSON.parse(zip.get('manifest.json')!.toString());
   expect(manifest.kind).toBe('portfolio');
-  expect(manifest.attachments).toMatchObject([{ ref: 'E1', originalName: 'CON.txt',
+  expect(manifest.attachments).toMatchObject([{ ref: 'E1', originalName: '_CON.txt',
     sha256: createHash('sha256').update(original).digest('hex') }]);
   const pdf = await getDocument({ data: new Uint8Array(zip.get('CCP-2024-forms.pdf')!), useSystemFonts: true }).promise;
   try {
@@ -160,7 +160,7 @@ test('C dashboard keyboard portfolio export consumes latest edits and writes rea
     }
     expect(text.match(/Shared learning/g)).toHaveLength(1);
     expect(text).not.toMatch(/\b[AGE][12]\b|Linked goals|No linked goal|\(continued\)|Planned/u);
-    expect(text.match(/CON\.txt/g)).toHaveLength(1);
+    expect(text.match(/_CON\.txt/g)).toHaveLength(1);
     expect(text.match(/First goal/g)).toHaveLength(2);
     expect(text.match(/Second goal/g)).toHaveLength(2);
     expect(text.match(/STRENGTHS-END/g)).toHaveLength(1);

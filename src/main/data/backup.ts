@@ -12,6 +12,7 @@ import { SCHEMA_VERSION } from './migrations.js';
 import type { storageLayout } from './storage.js';
 import { MAX_EVIDENCE_BYTES } from './evidence.js';
 import { exportDestination } from '../export/destination.js';
+import { validateEvidenceNames } from './evidence-names.js';
 
 export interface BackupSystem {
   chooseDestination: (suggestedName: string) => Promise<string | null>;
@@ -63,6 +64,11 @@ export async function createFullBackup(
         throw new Error('The SQLite snapshot failed its integrity or relationship check.');
       if (snapshotDb.prepare('SELECT 1 FROM year_packages WHERE source_set_id != ?').get(SOURCE_SET_ID))
         throw new Error('This dataset contains an incompatible source set. Preserve your records and seek recovery help.');
+      try {
+        validateEvidenceNames(snapshotDb.prepare(`SELECT package_id AS packageId,
+          original_filename AS originalName, type FROM evidence_attachments`).iterate() as
+          Iterable<{ packageId: string; originalName: string; type: string }>);
+      } catch (error) { fail('EVIDENCE', error instanceof Error ? error.message : String(error)); }
       meta = snapshotDb.prepare('SELECT data_revision AS revision FROM app_metadata WHERE id = 1').get() as { revision: number };
       evidence = snapshotDb.prepare(`SELECT e.managed_path AS path, e.byte_count AS byteCount, e.sha256,
         p.year, e.reference_number AS reference, e.type FROM evidence_attachments e
