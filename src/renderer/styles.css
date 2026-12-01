@@ -82,6 +82,8 @@ html[data-swcc-transition="activity"] .activity-editor { view-transition-name: s
 ::view-transition-new(*) { pointer-events: none; }
 ::view-transition-group(swcc-page-content),
 ::view-transition-group(swcc-activity-editor) { animation-duration: 260ms; overflow: clip; }
+::view-transition-old(swcc-page-content),
+::view-transition-new(swcc-page-content) { width: auto; }
 ::view-transition-old(swcc-page-content) { animation: swcc-page-out 180ms ease both; mix-blend-mode: normal; }
 ::view-transition-new(swcc-page-content) { animation: swcc-page-in 240ms cubic-bezier(.2,.8,.2,1) both; mix-blend-mode: normal; }
 ::view-transition-old(swcc-activity-editor) { animation: swcc-activity-out 180ms ease both; mix-blend-mode: normal; }

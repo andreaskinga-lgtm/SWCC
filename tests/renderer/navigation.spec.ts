@@ -52,6 +52,71 @@ test('plain page headings replace slogans while useful prompts and warnings rema
   await expect(page.locator('.page-heading')).toContainText('Code of Ethics and Standards of Practice');
 });
 
+test('page snapshots retain their scale when entering and leaving the wider standards review', async () => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: 'I understand' }).click();
+  await page.getByLabel('New package year').fill('2024');
+  await page.getByLabel('New package year').press('Enter');
+  await page.getByRole('navigation').getByRole('button', { name: 'Self-assessment', exact: true }).click();
+
+  for (const destination of ['Development plan', 'Self-assessment', 'Standards Review', 'Self-assessment']) {
+    await page.waitForFunction(() => !document.documentElement.dataset.swccTransition);
+    const sample = await page.getByRole('navigation').getByRole('button', { name: destination, exact: true })
+      .evaluate(async button => {
+        if (!(button instanceof HTMLButtonElement)) throw new Error('Navigation must use a button.');
+        const original = document.startViewTransition;
+        const content = document.querySelector<HTMLElement>('.page-transition-scope');
+        if (!original || !content) throw new Error('Native page transitions must be available.');
+        const outgoingWidth = content.getBoundingClientRect().width;
+        const observed = new Promise<{
+          incomingWidth: number;
+          snapshots: { oldWidth: number; oldHeight: number; newWidth: number; newHeight: number }[];
+        }>((resolve, reject) => {
+          document.startViewTransition = function (...args) {
+            const transition = original.apply(this, args);
+            void transition.ready.then(() => {
+              const animations = document.getAnimations().filter(animation => animation instanceof CSSAnimation
+                && (animation.animationName.includes('swcc-page-content')
+                  || animation.animationName === 'swcc-page-in' || animation.animationName === 'swcc-page-out'));
+              if (!animations.length) throw new Error('Page snapshot animations were not captured.');
+              const snapshots = [0, 130].map(time => {
+                for (const animation of animations) {
+                  animation.pause();
+                  animation.currentTime = time;
+                }
+                const oldStyle = getComputedStyle(document.documentElement, '::view-transition-old(swcc-page-content)');
+                const newStyle = getComputedStyle(document.documentElement, '::view-transition-new(swcc-page-content)');
+                return {
+                  oldWidth: parseFloat(oldStyle.width), oldHeight: parseFloat(oldStyle.height),
+                  newWidth: parseFloat(newStyle.width), newHeight: parseFloat(newStyle.height),
+                };
+              });
+              for (const animation of animations) animation.finish();
+              resolve({ incomingWidth: content.getBoundingClientRect().width, snapshots });
+            }).catch(reject);
+            return transition;
+          };
+        });
+        try {
+          button.click();
+          return { outgoingWidth, ...await observed };
+        } finally {
+          document.startViewTransition = original;
+        }
+      });
+    for (const snapshot of sample.snapshots) {
+      expect(snapshot.oldWidth).toBeCloseTo(sample.outgoingWidth, 1);
+      expect(snapshot.newWidth).toBeCloseTo(sample.incomingWidth, 1);
+    }
+    expect(sample.snapshots[1].oldHeight).toBeCloseTo(sample.snapshots[0].oldHeight, 1);
+    expect(sample.snapshots[1].newHeight).toBeCloseTo(sample.snapshots[0].newHeight, 1);
+    if (destination === 'Standards Review') expect(sample.incomingWidth).toBeGreaterThan(sample.outgoingWidth);
+    const heading = destination === 'Standards Review' ? 'Standards review' : destination;
+    await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
+  }
+});
+
 for (const viewport of [
   { name: 'wide', width: 1280, height: 800 },
   { name: 'narrow', width: 620, height: 800 },
