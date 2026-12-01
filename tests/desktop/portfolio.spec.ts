@@ -146,11 +146,11 @@ test('C dashboard keyboard portfolio export consumes latest edits and writes rea
   await dismissActionFeedback(page);
   await expect(warning).toBeHidden();
   const zip = await contents(path);
-  expect(zip.get('evidence/E1/_CON.txt')).toEqual(original);
+  expect(zip.get('evidence/_CON.txt')).toEqual(original);
   expect(zip.get('evidence-index.txt')?.toString()).toContain('A1 | E1');
   const manifest = JSON.parse(zip.get('manifest.json')!.toString());
   expect(manifest.kind).toBe('portfolio');
-  expect(manifest.attachments).toMatchObject([{ ref: 'E1', originalName: '_CON.txt',
+  expect(manifest.attachments).toMatchObject([{ ref: 'E1', originalName: '_CON.txt', path: 'evidence/_CON.txt',
     sha256: createHash('sha256').update(original).digest('hex') }]);
   const pdf = await getDocument({ data: new Uint8Array(zip.get('CCP-2024-forms.pdf')!), useSystemFonts: true }).promise;
   try {

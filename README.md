@@ -27,8 +27,10 @@ Records and evidence are stored locally. Use **Settings → Backup & Restore →
 Evidence receives an export-safe filename when added or replaced. Names are unique across
 each year's activities, ignoring capitalization; collisions use `certificate (2).pdf`,
 `certificate (3).pdf`, and so on. The assigned name appears in the app, PDF and portfolio
-ZIP. Existing evidence names are upgraded once, without changing source files or evidence
-contents. Full backup/Restore preserves the assigned names and activity associations.
+ZIP, directly inside `evidence/` without per-attachment subfolders. The portfolio index
+and metadata retain each file's learning activity association. Existing evidence names are
+upgraded once, without changing source files or evidence contents. Full backup/Restore
+preserves the assigned names and activity associations, with its existing archive layout.
 
 **Settings → Output folder** sets an optional default destination for Forms PDF and annual portfolio ZIP exports across all years and app restarts. Save dialogs keep their suggested filenames and let you choose a different folder or filename for each export without changing the saved default. If the folder is missing or inaccessible, SWCC explains the problem and offers another destination or cancellation; the saved preference is never silently replaced. Cancelling folder selection or an export leaves the default unchanged. **Use save dialog defaults** explicitly clears the preference. This installation-local setting is not included in full backups and does not move records or evidence, change full backup destinations, or modify existing exports.
 
