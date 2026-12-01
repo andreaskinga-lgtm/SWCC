@@ -157,6 +157,8 @@ test('annual portfolio warns for drafts and archives complete forms and original
   pkg = value(await operations.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Supplementary reading',
   }));
+  const supplementaryBytes = Buffer.from([0, 255, 13, 10, 128, 42]);
+  writeFileSync(source, supplementaryBytes);
   const supplementary = value(await operations.importEvidence({
     packageId: pkg.id, activityId: pkg.activities[1].id, expectedRevision: pkg.contentRevision,
   }));
@@ -171,16 +173,21 @@ test('annual portfolio warns for drafts and archives complete forms and original
   expect(suggested).toBe('CCP-2024-portfolio.zip');
   const zip = await contents(destination);
   expect([...zip.keys()].sort()).toEqual([
-    'CCP-2024-forms.pdf', 'evidence-index.txt', 'evidence/E1/café.txt', 'evidence/E2/café (2).txt', 'manifest.json',
+    'CCP-2024-forms.pdf', 'evidence-index.txt', 'evidence/café (2).txt', 'evidence/café.txt', 'manifest.json',
   ]);
-  for (const path of ['evidence/E1/café.txt', 'evidence/E2/café (2).txt']) expect(zip.get(path)).toEqual(original);
+  expect(zip.get('evidence/café.txt')).toEqual(original);
+  expect(zip.get('evidence/café (2).txt')).toEqual(supplementaryBytes);
   const manifest = JSON.parse(zip.get('manifest.json')!.toString());
   expect(manifest).toMatchObject({
     kind: 'portfolio', archiveVersion: 1, year: 2024, createdAt: '2026-10-31T12:00:00.000Z',
     sourceSetId: 'swcc-supplied-2018-2026-v1', contentRevision: pkg.contentRevision,
     attachments: [
-      { ref: 'E1', activityRef: 'A1', originalName: 'café.txt', importedAt: imported.attachment.importedAt },
-      { ref: 'E2', activityRef: 'A2', originalName: 'café (2).txt' },
+      { id: imported.attachment.id, packageId: pkg.id, activityId: shared.id,
+        ref: 'E1', activityRef: 'A1', originalName: 'café.txt', path: 'evidence/café.txt',
+        importedAt: imported.attachment.importedAt, byteCount: original.length, sha256: imported.attachment.sha256 },
+      { id: supplementary.attachment.id, packageId: pkg.id, activityId: pkg.activities[1].id,
+        ref: 'E2', activityRef: 'A2', originalName: 'café (2).txt', path: 'evidence/café (2).txt',
+        byteCount: supplementaryBytes.length, sha256: supplementary.attachment.sha256 },
     ],
   });
   expect(manifest.files.map((file: { path: string }) => file.path).sort()).toEqual([...zip.keys()].filter(path => path !== 'manifest.json').sort());
@@ -191,10 +198,8 @@ test('annual portfolio warns for drafts and archives complete forms and original
   }
   expect(manifest.attachments[0].sha256).toBe(imported.attachment.sha256);
   const index = zip.get('evidence-index.txt')!.toString();
-  expect(index).toContain('A1');
-  expect(index).toContain('A2');
-  expect(index).toContain('evidence/E1/café.txt');
-  expect(index).toContain('evidence/E2/café (2).txt');
+  expect(index).toContain('A1 | E1 | Original filename: "café.txt" | Archive path: evidence/café.txt');
+  expect(index).toContain('A2 | E2 | Original filename: "café (2).txt" | Archive path: evidence/café (2).txt');
   expect(index).not.toContain('Apply the shared learning');
   const pdf = await getDocument({ data: new Uint8Array(zip.get('CCP-2024-forms.pdf')!), useSystemFonts: true }).promise;
   const direct = await getDocument({ data: new Uint8Array(readFileSync(formsDestination)), useSystemFonts: true }).promise;
@@ -273,26 +278,37 @@ test('assigned safe filenames agree exactly in evidence, forms, portfolio metada
     expect(readFileSync(selected, 'utf8')).toBe(`original-${index}`);
     pkg = imported.package;
   }
-  expect(value(await app.operations.getEvidence(pkg.id)).map(entry => entry.originalName)).toEqual(expected);
+  const attachments = value(await app.operations.getEvidence(pkg.id));
+  expect(attachments.map(entry => entry.originalName)).toEqual(expected);
   value(await app.operations.exportForms({ packageId: pkg.id, confirmDraft: true }));
   value(await app.operations.exportPortfolio({ packageId: pkg.id, confirmDraft: true }));
   const zip = await contents(destination);
+  expect([...zip.keys()].sort()).toEqual([
+    'CCP-2024-forms.pdf', 'evidence-index.txt', 'manifest.json',
+    ...expected.map(name => `evidence/${name}`),
+  ].sort());
   const manifest = JSON.parse(zip.get('manifest.json')!.toString());
   expect(manifest.attachments).toHaveLength(names.length);
   const archivePaths = new Set<string>();
   for (const [index, attachment] of manifest.attachments.entries()) {
     expect(attachment.originalName).toBe(expected[index]);
-    expect(attachment.path).toBe(`evidence/E${index + 1}/${expected[index]}`);
-    const name = attachment.path.split('/')[2];
+    expect(attachment).toMatchObject({
+      id: attachments[index].id, activityId: pkg.activities[0].id, activityRef: 'A1',
+      path: `evidence/${expected[index]}`,
+    });
+    const name = attachment.path.split('/')[1];
     expect(name).not.toMatch(/[<>:"/\\|?*]|\p{Cc}|\p{Cf}/u);
     expect(name).not.toMatch(/^[. ]|[. ]$/u);
     expect(name.normalize('NFKC').split('.')[0].trim()).not.toMatch(/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$)$/iu);
     expect(Buffer.byteLength(name)).toBeLessThanOrEqual(180);
     expect(name).toMatch(/\.(txt|csv)$/u);
     expect(zip.get(attachment.path)?.toString()).toBe(`original-${index}`);
-    expect(zip.get('evidence-index.txt')!.toString()).toContain(JSON.stringify(attachment.originalName));
+    expect(zip.get('evidence-index.txt')!.toString()).toContain(
+      `A1 | E${index + 1} | Original filename: ${JSON.stringify(expected[index])} | Archive path: evidence/${expected[index]}`,
+    );
     archivePaths.add(attachment.path);
   }
+  expect(value(await app.operations.getEvidence(pkg.id))).toEqual(attachments);
   expect(archivePaths.size).toBe(names.length);
   for (const bytes of [readFileSync(formsDestination), zip.get('CCP-2024-forms.pdf')!]) {
     const pdf = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: true }).promise;
@@ -391,7 +407,7 @@ test('portfolio drains admitted evidence writes and prevents concurrent edits, d
   if (imported.cancelled) throw new Error('Unexpected cancellation');
   value(await exporting);
   const zip = await contents(destination);
-  expect(zip.get('evidence/E1/pending.txt')?.toString()).toBe('Evidence admitted before portfolio');
+  expect(zip.get('evidence/pending.txt')?.toString()).toBe('Evidence admitted before portfolio');
   expect(JSON.parse(zip.get('manifest.json')!.toString()).contentRevision).toBe(imported.package.contentRevision);
   expect(value(await operations.getPortfolioProgress()).phase).toBe('idle');
   value(await operations.updateActivity({
