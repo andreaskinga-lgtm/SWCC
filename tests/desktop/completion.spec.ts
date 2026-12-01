@@ -76,10 +76,67 @@ async function readyReview() {
 }
 
 test('all sections expose automatic feedback with no manual completion controls or historical confirmation messages', async () => {
-  for (const name of ['Year overview', 'Self-assessment', 'Development plan', /^(Standards Review|Review)$/]) {
+  for (const name of ['Year overview', 'Self-assessment', 'Development plan', 'Standards Review']) {
     await navigate(name);
     await expect(page.getByRole('button', { name: /Complete Step|Confirm Step/ })).toHaveCount(0);
     await expect(page.getByText(/manually confirmed|previous confirmation|confirm completion below/i)).toHaveCount(0);
+  }
+});
+
+async function focusAnnualCards() {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await desktop.evaluate(({ app, BrowserWindow }) => {
+    app.focus({ steal: true });
+    const window = BrowserWindow.getAllWindows()[0];
+    window.show();
+    window.focus();
+  });
+  await expect.poll(() => page.evaluate(() => window.swcc.getReaderActive())).toEqual({ ok: true, value: true });
+}
+
+test('whole annual action cards open every incomplete section from padding, status, heading and cue', async () => {
+  await focusAnnualCards();
+  const destinations = [
+    { title: 'Standards Review', heading: 'Standards review' },
+    { title: 'Self-assessment', heading: 'Self-assessment' },
+    { title: 'Development plan', heading: 'Development plan' },
+  ];
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
+  for (const destination of destinations) {
+    for (const target of ['padding', 'status', 'heading', 'cue']) {
+      const card = page.getByRole('list', { name: 'Annual steps', exact: true })
+        .getByRole('button', { name: destination.title, exact: true });
+      await expect(card).toBeEnabled();
+      await expect(card.getByRole('status')).toHaveText('Incomplete');
+      if (target === 'padding') await card.click({ position: { x: 4, y: 4 } });
+      else if (target === 'status') await card.getByRole('status').click();
+      else await card.getByText(target === 'heading' ? destination.title : 'Open section', { exact: true }).click();
+      await expect(page.getByRole('heading', { name: destination.heading, level: 1, exact: true })).toBeVisible();
+      await navigate('Year overview');
+    }
+  }
+});
+
+test('annual action cards have visible native keyboard focus and Enter and Space navigation', async () => {
+  await focusAnnualCards();
+  const cards = page.getByRole('list', { name: 'Annual steps', exact: true }).getByRole('button');
+  await cards.first().focus();
+  for (let index = 0; index < 3; index++) {
+    if (index) await page.keyboard.press('Tab');
+    await expect(cards.nth(index)).toBeFocused();
+    expect(await cards.nth(index).evaluate(element => {
+      const style = getComputedStyle(element);
+      return element.matches(':focus-visible') && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 3;
+    })).toBe(true);
+  }
+  for (const key of ['Enter', 'Space']) {
+    for (const [index, heading] of ['Standards review', 'Self-assessment', 'Development plan'].entries()) {
+      await cards.nth(index).focus();
+      await page.keyboard.press(key);
+      await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+      await navigate('Year overview');
+    }
   }
 });
 

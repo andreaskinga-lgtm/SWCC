@@ -132,7 +132,7 @@ test('the first four navigation destinations share a responsive marker while bot
   await expect.poll(() => aligned('Year overview')).toBe(true);
   const overviewIcon = await nav.getByRole('button', { name: 'Year overview' }).locator('svg').boundingBox();
   const start = await marker.boundingBox();
-  const review = nav.getByRole('button', { name: 'Review', exact: true });
+  const review = nav.getByRole('button', { name: 'Standards Review', exact: true });
   const reviewBounds = await review.boundingBox();
   expect(reviewBounds).not.toBeNull();
   await page.mouse.move(reviewBounds!.x + reviewBounds!.width / 2, reviewBounds!.y + reviewBounds!.height / 2);
@@ -152,7 +152,7 @@ test('the first four navigation destinations share a responsive marker while bot
     const box = selection.getBoundingClientRect();
     return Math.abs(box.y - from) > 1 && Math.abs(box.y - to) > 1;
   }, { from: start!.y, to: destination!.y }, { polling: 'raf' });
-  await expect.poll(() => aligned('Review')).toBe(true);
+  await expect.poll(() => aligned('Standards Review')).toBe(true);
   const overviewIconAfter = await nav.getByRole('button', { name: 'Year overview' }).locator('svg').boundingBox();
   expect(overviewIconAfter).not.toBeNull();
   expect(Math.abs(overviewIconAfter!.x - overviewIcon!.x)).toBeLessThan(1);
@@ -197,7 +197,7 @@ test('a page change commits immediately and moves only incoming content when nat
   });
   const header = page.getByRole('banner');
   const headerBefore = await header.boundingBox();
-  const review = page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true });
+  const review = page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true });
   await review.click();
   await expect(review).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Standards review', exact: true })).toBeVisible();
@@ -275,7 +275,7 @@ test('a live reduced-motion preference change stops in-flight movement but prese
   await page.evaluate(() => {
     Object.defineProperty(Document.prototype, 'startViewTransition', { configurable: true, value: undefined });
   });
-  const review = page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true });
+  const review = page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true });
   await review.click();
   await expect(review).toHaveAttribute('aria-current', 'page');
   await page.waitForFunction(() => document.querySelector('.page-transition-scope')

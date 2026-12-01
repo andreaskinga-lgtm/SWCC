@@ -42,7 +42,7 @@ function unwrap<T>(result: Result<T>): T {
 }
 const destinations = [
   { screen: 'overview', name: 'Year overview', icon: Home },
-  { screen: 'review', name: 'Review', icon: BookOpen },
+  { screen: 'review', name: 'Standards Review', icon: BookOpen },
   { screen: 'assessment', name: 'Self-assessment', icon: ClipboardList },
   { screen: 'plan', name: 'Development plan', icon: Network },
   { screen: 'years', name: 'All years', icon: Layers },

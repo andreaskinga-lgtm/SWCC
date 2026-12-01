@@ -61,6 +61,21 @@ are isolated per test, and two headless workers can run concurrently without
 stealing OS focus. Desktop tests retain a single worker, fresh storage roots and
 real native close guards.
 
+Annual progress uses the approved Action cards direction from
+`prototype/annual-overview-navigation-2026-11-30` at `50f32fc`, without shipping its
+fictional records or runtime. Focused coverage:
+
+```sh
+npm run test:renderer -- tests/renderer/annual-workflow.spec.ts tests/renderer/navigation.spec.ts tests/renderer/assessment-action.spec.ts --workers=1
+npm run test:desktop -- tests/desktop/completion.spec.ts --workers=1
+```
+
+Ticket 06 validation on 2026-12-01 did not run focus-dependent Electron cases:
+the macOS console reported `CGSSessionScreenIsLocked=Yes`. The new whole-card
+pointer and keyboard cases retain the real native-focus check and `closeDesktop`
+teardown. Retry them serially on an unlocked desktop at the ticket 07 integration
+checkpoint; renderer checks do not establish native-focus acceptance.
+
 The test layers have different responsibilities:
 
 - **Public operations / coordinator:** use real SQLite, files, PDFs and archives
