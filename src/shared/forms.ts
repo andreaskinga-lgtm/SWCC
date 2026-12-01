@@ -10,11 +10,6 @@ export type FormsExportOutcome =
   | { cancelled: true }
   | { cancelled: false; fileName: string; pageCount: number };
 
-export function formsExportWarnings(pkg: YearPackage, workflow: AnnualWorkflow): string[] {
-  const missing = ANNUAL_STEPS.flatMap(step => [
-    ...workflow.steps[step].missing,
-    ...(workflow.steps[step].status !== 'Completed' ? [`Step ${ANNUAL_STEPS.indexOf(step) + 1} is not manually completed.`] : []),
-  ]);
-  if (!pkg.declarationDate) missing.push('External renewal submission date is not recorded.');
-  return missing;
+export function formsExportWarnings(_pkg: YearPackage, workflow: AnnualWorkflow): string[] {
+  return ANNUAL_STEPS.flatMap(step => workflow.steps[step].missing);
 }

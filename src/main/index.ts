@@ -208,7 +208,7 @@ if (startupFailure) {
         'swcc:export-forms': 'exportForms',
         'swcc:create-full-backup': 'createFullBackup', 'swcc:get-backup-progress': 'getBackupProgress',
         'swcc:cancel-full-backup': 'cancelFullBackup',
-        'swcc:get-workflow': 'getWorkflow', 'swcc:complete-step': 'completeStep',
+        'swcc:get-workflow': 'getWorkflow',
         'swcc:record-declaration': 'recordDeclaration',
         'swcc:get-state': 'getState', 'swcc:create-year': 'createYear', 'swcc:open-year': 'openYear',
         'swcc:save-draft': 'saveDraft', 'swcc:create-goal': 'createGoal', 'swcc:update-goal': 'updateGoal',

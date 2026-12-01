@@ -21,7 +21,6 @@ const operations: DesktopOperations = {
   getBackupProgress: () => invoke('swcc:get-backup-progress'),
   cancelFullBackup: () => invoke('swcc:cancel-full-backup'),
   getWorkflow: id => invoke('swcc:get-workflow', id),
-  completeStep: input => invoke('swcc:complete-step', input),
   recordDeclaration: input => invoke('swcc:record-declaration', input),
   getState: () => invoke('swcc:get-state'),
   getUpdateState: () => invoke('swcc:get-update-state', undefined, 'The desktop connection failed. Restart SWCC to check for updates.'),

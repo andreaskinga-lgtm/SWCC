@@ -135,7 +135,8 @@ test('C dashboard keyboard portfolio export consumes latest edits and writes rea
   await page.getByRole('button', { name: 'Export Complete Portfolio ZIP', exact: true }).focus();
   await page.keyboard.press('Enter');
   const warning = page.getByRole('dialog', { name: 'Export complete annual portfolio' });
-  await expect(warning).toContainText('Step 1 is not manually completed.');
+  await expect(warning).toContainText('Review Code of Ethics.');
+  await expect(warning).not.toContainText(/manual|submission date/i);
   await expect(warning).toContainText('not a restorable full-app backup');
   await expect(warning).not.toContainText('Add your strengths.');
   expect(existsSync(path)).toBe(false);

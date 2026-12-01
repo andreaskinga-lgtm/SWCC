@@ -9,6 +9,9 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { REVIEW_SECTIONS } from '../src/shared/review.js';
 import { openApplication } from '../src/main/data/application.js';
 import type { Result } from '../src/shared/application.js';
+import { formsExportWarnings } from '../src/shared/forms.js';
+import { evaluateWorkflow } from '../src/shared/workflow.js';
+import { reviewReadiness } from '../src/shared/review.js';
 
 function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.message);
@@ -29,6 +32,19 @@ function formsSystem(destination: string) {
     readFont: () => readFileSync('resources/fonts/NotoSans-Regular.ttf'),
   };
 }
+test('draft warnings contain current content requirements only, not confirmation or submission requirements', async () => {
+  const app = openApplication(storage());
+  try {
+    const pkg = value(await app.operations.createYear(2026));
+    const review = value(await app.operations.getReview(pkg.id));
+    const workflow = evaluateWorkflow(pkg, review);
+    expect(formsExportWarnings(pkg, workflow)).toEqual([
+      ...reviewReadiness(review).missing,
+      ...workflow.steps.assessment.missing,
+      ...workflow.steps.plan.missing,
+    ]);
+  } finally { app.close(); }
+});
 test('forms destinations cannot overwrite managed evidence, including symbolic-linked storage locations', async () => {
   const root = storage();
   const data = resolve(root, 'storage');
@@ -308,7 +324,7 @@ test('annual forms retain only authored narratives and filenames, with natural i
     value(await app.operations.recordReviewVisits({ packageId: pkg.id,
       pages: [...new Set([...REVIEW_SECTIONS.flatMap(section => [...section.pages]), 48])] }));
     value(await app.operations.launchReviewResources(pkg.id));
-    expect(value(await app.operations.getWorkflow(pkg.id)).steps.review.status).toBe('Ready');
+    expect(value(await app.operations.getWorkflow(pkg.id)).steps.review.status).toBe('Completed');
     value(await app.operations.exportForms({ packageId: pkg.id, confirmDraft: true }));
     const originalSat = await templateRender(2);
     const pdf = await getDocument({ data: new Uint8Array(readFileSync(destination)), useSystemFonts: true }).promise;

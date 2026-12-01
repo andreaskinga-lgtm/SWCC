@@ -205,7 +205,6 @@ export interface ApplicationOperations extends ReviewOperations {
   getBackupProgress(): Promise<Result<import('./backup.js').BackupProgress>>;
   cancelFullBackup(): Promise<Result<void>>;
   getWorkflow(packageId: string): Promise<Result<import('./workflow.js').AnnualWorkflow>>;
-  completeStep(input: import('./workflow.js').CompleteStep): Promise<Result<YearPackage>>;
   recordDeclaration(input: import('./workflow.js').RecordDeclaration): Promise<Result<YearPackage>>;
   getState(): Promise<Result<AppState>>;
   createYear(year: number): Promise<Result<YearPackage>>;

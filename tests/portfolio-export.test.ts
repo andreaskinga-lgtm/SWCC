@@ -7,6 +7,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Writable } from 'node:stream';
 import { openApplication } from '../src/main/data/application.js';
 import type { Result } from '../src/shared/application.js';
+import { REVIEW_SECTIONS } from '../src/shared/review.js';
 
 function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.message);
@@ -54,6 +55,67 @@ async function contents(path: string): Promise<Map<string, Buffer>> {
   });
 }
 
+test.each(['forms', 'portfolio'] as const)('%s exports use current content without confirmation or submission dates and require affirmative draft confirmation after removal', async kind => {
+  const root = storage();
+  const source = resolve(root, 'evidence.txt');
+  const destination = resolve(storage(), kind === 'forms' ? 'annual.pdf' : 'annual.zip');
+  writeFileSync(source, 'Original evidence');
+  let destinations = 0;
+  const chooseDestination = async () => { destinations++; return destination; };
+  const app = openApplication(root, {}, { openExternal: async () => {}, readDocument: () => new Uint8Array() },
+    { chooseFile: async () => source }, { ...templates, chooseDestination }, undefined, undefined, { chooseDestination });
+  apps.push(app);
+  const ops = app.operations;
+  let pkg = value(await ops.createYear(2024));
+  pkg = value(await ops.saveDraft({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision,
+    draft: { assessmentDate: '2024-01-20', planDate: '2024-02-01', strengths: 'Listening', peerFeedback: '',
+      learningNeeds: 'Reflective supervision', annualStandards: ['code-of-ethics'] },
+  }));
+  pkg = value(await ops.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Reflective supervision' }));
+  pkg = value(await ops.createActivity({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Consultation', goalIds: [pkg.goals[0].id],
+    status: 'Completed', completionDate: '2024-03-01', applicationToPractice: 'Ask reflective questions',
+  }));
+  const imported = value(await ops.importEvidence({
+    packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
+  }));
+  if (imported.cancelled) throw new Error('Unexpected cancellation');
+  pkg = imported.package;
+  value(await ops.recordReviewVisits({
+    packageId: pkg.id, pages: [...new Set([...REVIEW_SECTIONS.flatMap(section => [...section.pages]), 48])],
+  }));
+  value(await ops.launchReviewResources(pkg.id));
+  expect(pkg.declarationDate).toBeNull();
+  expect(value(await ops.getWorkflow(pkg.id)).status).toBe('Complete');
+  const exportAnnual = kind === 'forms' ? ops.exportForms : ops.exportPortfolio;
+  expect(value(await exportAnnual({ packageId: pkg.id }))).toMatchObject({ cancelled: false });
+  expect(destinations).toBe(1);
+  if (kind === 'forms') {
+    const pdf = await getDocument({ data: new Uint8Array(readFileSync(destination)) }).promise;
+    try { expect(pdf.numPages).toBe(3); }
+    finally { await pdf.destroy(); }
+  } else expect((await contents(destination)).has('CCP-2024-forms.pdf')).toBe(true);
+
+  pkg = value(await ops.saveDraft({
+    packageId: pkg.id, expectedRevision: pkg.contentRevision,
+    draft: { assessmentDate: pkg.assessmentDate, planDate: pkg.planDate, strengths: pkg.strengths,
+      peerFeedback: 'Optional edit', learningNeeds: pkg.learningNeeds, annualStandards: pkg.annualStandards },
+  }));
+  expect(value(await exportAnnual({ packageId: pkg.id }))).toMatchObject({ cancelled: false });
+  value(await ops.removeEvidence({
+    packageId: pkg.id, activityId: pkg.activities[0].id, evidenceId: imported.attachment.id, expectedRevision: pkg.contentRevision,
+  }));
+  const blocked = await exportAnnual({ packageId: pkg.id });
+  expect(blocked).toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED', missing: [expect.stringMatching(/evidence/i)] } });
+  if (!blocked.ok) expect(blocked.error.missing?.join(' ')).not.toMatch(/manual|submission|confirm/i);
+  expect(destinations).toBe(2);
+  expect(await exportAnnual({ packageId: pkg.id, confirmDraft: false } as never))
+    .toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+  expect(value(await exportAnnual({ packageId: pkg.id, confirmDraft: true }))).toMatchObject({ cancelled: false });
+  expect(destinations).toBe(3);
+});
+
 test('annual portfolio warns for drafts and archives complete forms and original shared and supplementary evidence once', async () => {
   const root = storage();
   const destination = resolve(storage(), 'CCP-2024-portfolio.zip');
@@ -100,7 +162,7 @@ test('annual portfolio warns for drafts and archives complete forms and original
   if (supplementary.cancelled) throw new Error('Unexpected cancellation');
   pkg = supplementary.package;
   expect(await operations.exportPortfolio({ packageId: pkg.id }))
-    .toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED', missing: expect.arrayContaining(['Step 1 is not manually completed.']) } });
+    .toMatchObject({ ok: false, error: { code: 'CONFIRMATION_REQUIRED', missing: expect.arrayContaining(['Review Code of Ethics.']) } });
   const before = value(await operations.getState());
   value(await operations.exportForms({ packageId: pkg.id, confirmDraft: true }));
   const result = value(await operations.exportPortfolio({ packageId: pkg.id, confirmDraft: true }));
@@ -260,8 +322,6 @@ test('portfolio drains admitted evidence writes and prevents concurrent edits, d
     expect(await operations.removeEvidence({
       packageId: pkg.id, activityId: pkg.activities[0].id, evidenceId: randomUUID(), expectedRevision: pkg.contentRevision,
     })).toMatchObject({ ok: false, error: { code: 'BUSY' } });
-    expect(await operations.completeStep({ packageId: pkg.id, step: 'assessment', expectedRevision: pkg.assessmentRevision }))
-      .toMatchObject({ ok: false, error: { code: 'BUSY' } });
     expect(await operations.recordDeclaration({
       packageId: pkg.id, expectedRevision: pkg.contentRevision, date: '2024-10-31', confirmIncomplete: true,
     })).toMatchObject({ ok: false, error: { code: 'BUSY' } });

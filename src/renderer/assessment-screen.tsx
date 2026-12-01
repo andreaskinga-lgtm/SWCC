@@ -4,7 +4,6 @@ import { Plus, Trash2, X } from 'lucide-react';
 import type { ApplicationOperations, Goal, YearPackage } from '../shared/application.js';
 import { ANNUAL_STANDARDS, dateWarning } from '../shared/application.js';
 import { evaluateAssessmentReadiness } from '../shared/assessment.js';
-import { currentCompletion } from '../shared/workflow.js';
 import { DraftSession } from './draft-session.js';
 import { useDialogBackdropDismiss } from './dialog-dismissal.js';
 import { isRecordRevealAnimationEnd } from './record-reveal.js';
@@ -181,31 +180,24 @@ function useSyncSession(session: DraftSession) {
   return useSyncExternalStore(session.subscribe, session.getSnapshot);
 }
 
-function ReadinessPanel({ pkg, complete, busy }: { pkg: YearPackage; complete: () => void; busy: boolean }) {
+function ReadinessPanel({ pkg }: { pkg: YearPackage }) {
   const readiness = evaluateAssessmentReadiness(pkg);
-  const completed = currentCompletion(pkg, 'assessment');
   return <section className={`readiness-panel ${readiness.ready ? 'ready' : ''}`} aria-labelledby="assessment-readiness-title">
     <div className="readiness-heading"><h2 id="assessment-readiness-title">Step 2 · Self-assessment</h2>
       <span className={`readiness-status ${readiness.ready ? 'ready' : ''}`} role="status" aria-label="Step 2 readiness">
-        {completed ? 'Completed' : readiness.ready ? 'Ready' : 'In progress'}
+        {readiness.ready ? 'Complete' : 'Incomplete'}
       </span>
     </div>
     {!readiness.ready && <ul aria-label="Step 2 missing items" className="readiness-missing">
       {readiness.missing.map(item => <li key={item}>{item}</li>)}
     </ul>}
-    {completed && <p>Changes to the assessment or goals can reopen this step.</p>}
-    <button type="button" className="secondary" disabled={busy} aria-label="Complete Step 2" onClick={complete}>
-      {completed ? 'Confirm Step 2 again' : 'Complete Step 2'}
-    </button>
   </section>;
 }
 
-export function AssessmentScreen({ pkg, session, operations, complete, busy, flushEdits, motionDisabled }: {
+export function AssessmentScreen({ pkg, session, operations, flushEdits, motionDisabled }: {
   pkg: YearPackage;
   session: DraftSession;
   operations: ApplicationOperations;
-  complete: () => void;
-  busy: boolean;
   flushEdits: () => Promise<void>;
   motionDisabled: boolean;
 }) {
@@ -245,7 +237,7 @@ export function AssessmentScreen({ pkg, session, operations, complete, busy, flu
         </section>
       </section>
       <aside className="assessment-side" aria-label="Self-assessment readiness">
-        <ReadinessPanel pkg={pkg} complete={complete} busy={busy} />
+        <ReadinessPanel pkg={pkg} />
       </aside>
     </div>
     {creating && <GoalCreateDialog source="assessment" session={session} flushEdits={flushEdits}

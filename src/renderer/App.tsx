@@ -9,7 +9,6 @@ import { DraftSession } from './draft-session.js';
 import { AssessmentScreen, Dialog } from './assessment-screen.js';
 import { PlanScreen } from './plan-screen.js';
 import { ANNUAL_STEPS, evaluateWorkflow } from '../shared/workflow.js';
-import type { AnnualStep } from '../shared/workflow.js';
 import { AnnualWorkflowPanel, DeclarationDialog, FormsExportDialog } from './annual-workflow.js';
 import { ReviewSession } from './review-session.js';
 import { Review } from './Review.js';
@@ -556,39 +555,6 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       reportActivityError(failure instanceof Error ? failure.message : String(failure));
     });
   }
-  function complete(step: AnnualStep) {
-    void run(async () => {
-      const current = session.getSnapshot().record;
-      if (!current) return;
-      const latest = unwrap(await operations.getWorkflow(current.id));
-      const result = await operations.completeStep({
-        packageId: current.id, step, expectedRevision: latest.steps[step].relevantRevision,
-      });
-      const stepNumber = ANNUAL_STEPS.indexOf(step) + 1;
-      if (!result.ok) {
-        if (result.error.code === 'NOT_READY') {
-          showFeedback({
-            title: `Step ${stepNumber} is not ready`,
-            message: 'This step is not ready for manual completion.',
-            kind: 'error',
-            reasons: result.error.missing ?? [],
-            reasonsLabel: `Step ${stepNumber} readiness reasons`,
-          });
-          return;
-        }
-        throw new Error(result.error.message);
-      }
-      const completed = result.value;
-      session.acceptSaved(completed);
-      await refreshEvidence(current.id);
-      setState(unwrap(await operations.getState()));
-      showFeedback({
-        title: `Step ${stepNumber} completed`,
-        message: 'This step was manually confirmed. Application completion is not College compliance.',
-        kind: 'success',
-      });
-    });
-  }
   function openDeclaration() {
     void run(async () => {
       const current = session.getSnapshot().record;
@@ -827,7 +793,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
           </div></>}
       {screen === 'assessment' && pkg && <AssessmentScreen pkg={pkg} session={session} operations={operations}
         flushEdits={flushEdits}
-        complete={() => complete('assessment')} busy={busy} motionDisabled={motion.disabled} />}
+        motionDisabled={motion.disabled} />}
       {screen === 'plan' && pkg && <PlanScreen key={pkg.id} pkg={pkg} session={session} operations={operations}
         flushEdits={flushEdits}
         selectedId={selectedActivityId} select={updateSelectedActivity} onSelectActivity={selectPlanActivity}
@@ -835,9 +801,9 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
         evidence={packageEvidence} evidenceError={evidenceErrors[pkg.id] ?? ''}
         evidenceLoaded={Object.hasOwn(evidenceByPackage, pkg.id)} refreshEvidence={() => refreshEvidence(pkg.id)}
         reportError={reportActivityError}
-        complete={() => complete('plan')} busy={busy} motionDisabled={motion.disabled} />}
+        motionDisabled={motion.disabled} />}
       {screen === 'review' && pkg && workflow && <Review packageId={pkg.id} year={pkg.year} operations={operations} session={reviewSession}
-        feedback={workflow.steps.review} complete={() => complete('review')} busy={busy} />}
+        feedback={workflow.steps.review} busy={busy} />}
       {screen === 'settings' && state && <SettingsScreen section={settingsSection} selectSection={setSettingsSection} disabled={busy} operations={operations}>
         <BackupScreen state={state} busy={busy} running={backupRunning} progress={backupProgress}
           backupMonitor={backupMonitor} restoreMonitor={restoreMonitor}
