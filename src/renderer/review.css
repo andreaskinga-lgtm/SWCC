@@ -1,3 +1,4 @@
+main.standards-review { max-width: none; min-width: 0; }
 .review-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 28px; align-items: start; }
 .review-sections h2 { font-size: 16px; }
 .review-sections .quiet { font-size: 12px; color: var(--muted); }

@@ -22,6 +22,13 @@ Complete or Incomplete state and any missing requirements. All sections stay
 accessible regardless of completion; use a click, Enter or Space to open one.
 Each individual section uses the same progress card, without the Open section action.
 
+In Standards Review, **100% zoom fits the PDF to the reader’s available width**.
+Widening the window gives the document more room while keeping the checklist a
+readable width; narrow windows place the PDF above the checklist. Zoom from 75%
+to 200% in 25-point steps relative to that fitted width. Resizing keeps your
+selected zoom, page and approximate reading passage. Saved zoom values use this
+same responsive baseline, and enlarged pages scroll inside the reader.
+
 SWCC does not collect external renewal declarations or submission dates, submit declarations, or verify current College compliance. Its bundled sources use the September 2018 ethics document and a 2023 assessment-tool reference; check the [College's current requirements](https://www.ocswssw.org/registrants/continuing-competence-program/) for your year.
 
 ## Get the app
