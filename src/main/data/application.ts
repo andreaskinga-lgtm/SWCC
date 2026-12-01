@@ -30,6 +30,8 @@ import { recoverRestore, recoveryJournalExists, replaceDataset } from './restore
 import type { RestoreSystem } from './restore.js';
 import type { RestoreProgress } from '../../shared/restore.js';
 import { rm } from 'node:fs/promises';
+import { outputFolderPreference } from '../output-folder.js';
+import type { OutputFolderSystem } from '../output-folder.js';
 
 class ApplicationFailure extends Error {
   constructor(readonly detail: OperationError) { super(detail.message); }
@@ -102,6 +104,7 @@ export function openApplication(
   backupSystem?: BackupSystem,
   restoreSystem?: RestoreSystem,
   portfolioSystem?: PortfolioSystem,
+  outputFolderSystem?: OutputFolderSystem,
 ) {
   const paths = storageLayout(storageRoot);
   const dataset = paths.dataset;
@@ -135,6 +138,7 @@ export function openApplication(
     throw error;
   }
   let database = db?.open ? db : openDatabase();
+  const outputFolder = outputFolderPreference(storageRoot, outputFolderSystem, fail);
   const now = () => (clock.now?.() ?? new Date()).toISOString();
   const today = () => clock.today?.() ?? localDate();
   const packageSelect = `SELECT id, year, source_set_id AS sourceSetId, assessment_date AS assessmentDate,
@@ -235,6 +239,9 @@ export function openApplication(
   let inspecting: Promise<Result<import('../../shared/restore.js').RestoreInspectionOutcome>> | null = null;
   const mutations = new Set<Promise<unknown>>();
   const operations: ApplicationOperations = {
+    getOutputFolder: () => operation(() => outputFolder.get()),
+    chooseOutputFolder: () => operation(() => outputFolder.choose(), 'The output-folder preference could not be saved'),
+    clearOutputFolder: () => operation(() => outputFolder.clear(), 'The output-folder preference could not be cleared'),
     replaceFullDataset: input => operation(async () => {
       if (replacing || restoreController || backupController || portfolioController) fail('BUSY', 'A backup, portfolio export or restore is running. Wait for it to finish.');
       if (!input || input.confirmed !== true || Object.keys(input).some(key => !['previewId', 'confirmed'].includes(key))
@@ -301,7 +308,11 @@ export function openApplication(
             })) };
         })();
         if (!formsSystem || !portfolioSystem) fail('EXPORT', 'The portfolio export resources or destination dialog are unavailable. No output was published.');
-        return await exportAnnualPortfolio(snapshot, paths, now(), formsSystem, portfolioSystem, controller.signal,
+        return await exportAnnualPortfolio(snapshot, paths, now(), formsSystem, {
+          ...portfolioSystem,
+          chooseDestination: name => outputFolder.destination(name,
+            defaultPath => portfolioSystem.chooseDestination(name, defaultPath)),
+        }, controller.signal,
           progress => { portfolioProgress = progress; }, fail);
       } finally {
         portfolioController = null;
@@ -406,7 +417,11 @@ export function openApplication(
         return { package: record, review, attachments };
       })();
       if (!formsSystem) fail('EXPORT', 'The forms destination dialog is unavailable. No output was published.');
-      return exportAnnualForms(snapshot, paths.dataset, formsSystem, fail);
+      return exportAnnualForms(snapshot, paths.dataset, {
+        ...formsSystem,
+        chooseDestination: selection => outputFolder.destination(selection.defaultName,
+          defaultPath => formsSystem.chooseDestination({ ...selection, defaultPath })),
+      }, fail);
     }),
     getWorkflow: id => operation(() => {
       identifier(id);
@@ -651,6 +666,7 @@ export function openApplication(
     }),
   };
   const protectedOperations = [
+    'chooseOutputFolder', 'clearOutputFolder',
     'completeStep', 'recordDeclaration', 'createYear', 'openYear', 'saveDraft', 'createGoal', 'updateGoal',
     'deleteGoal', 'createActivity', 'updateActivity', 'deleteActivity', 'deleteYear',
     'importEvidence', 'replaceEvidence', 'removeEvidence', 'acknowledgeStorage', 'exportForms',

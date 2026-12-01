@@ -113,7 +113,7 @@ if (startupFailure) {
         openPath: path => shell.openPath(path),
       }, {
         chooseDestination: async selection => {
-          const options = { title: 'Export Forms PDF', defaultPath: selection.defaultName,
+          const options = { title: 'Export Forms PDF', defaultPath: selection.defaultPath ?? selection.defaultName,
             filters: [{ name: 'PDF document', extensions: ['pdf'] }] };
           const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
           return result.canceled ? null : result.filePath ?? null;
@@ -142,12 +142,30 @@ if (startupFailure) {
           return result.canceled ? null : result.filePaths[0] ?? null;
         },
       }, {
-        chooseDestination: async suggestedName => {
-          const options = { title: 'Export Complete Portfolio ZIP', defaultPath: suggestedName,
+        chooseDestination: async (suggestedName, defaultPath) => {
+          const options = { title: 'Export Complete Portfolio ZIP', defaultPath: defaultPath ?? suggestedName,
             filters: [{ name: 'Annual portfolio ZIP (not a full backup)', extensions: ['zip'] }] };
           const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
           if (result.canceled || !result.filePath) return null;
           return /\.zip$/i.test(result.filePath) ? result.filePath : `${result.filePath}.zip`;
+        },
+      }, {
+        chooseFolder: async current => {
+          const options: Electron.OpenDialogOptions = {
+            title: 'Choose default output folder', defaultPath: current ?? undefined,
+            properties: ['openDirectory', 'createDirectory'],
+          };
+          const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+          return result.canceled ? null : result.filePaths[0] ?? null;
+        },
+        confirmUnavailable: async (folder, reason) => {
+          const options: Electron.MessageBoxOptions = {
+            type: 'warning', message: 'Default output folder unavailable',
+            detail: `"${folder}" cannot be used: ${reason}\n\nChoose another destination for this export, or cancel. Your saved default will not change. To change it, use Settings → Output folder.`,
+            buttons: ['Choose another destination', 'Cancel'], defaultId: 0, cancelId: 1,
+          };
+          const result = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+          return result.response === 0;
         },
       });
       if (app.isPackaged) {
@@ -200,6 +218,8 @@ if (startupFailure) {
       });
       const operations = application.operations;
       const channels: Record<string, keyof ApplicationOperations> = {
+        'swcc:get-output-folder': 'getOutputFolder', 'swcc:choose-output-folder': 'chooseOutputFolder',
+        'swcc:clear-output-folder': 'clearOutputFolder',
         'swcc:replace-full-dataset': 'replaceFullDataset',
         'swcc:export-portfolio': 'exportPortfolio', 'swcc:get-portfolio-progress': 'getPortfolioProgress',
         'swcc:cancel-portfolio-export': 'cancelPortfolioExport',

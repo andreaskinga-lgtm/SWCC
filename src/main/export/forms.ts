@@ -12,7 +12,7 @@ import type { ReviewProgress } from '../../shared/review.js';
 import { exportDestination } from './destination.js';
 
 export interface FormsSystem {
-  chooseDestination(selection: { defaultName: string }): Promise<string | null>;
+  chooseDestination(selection: { defaultName: string; defaultPath?: string }): Promise<string | null>;
   readTemplate(): Uint8Array;
   readFont(): Uint8Array;
 }

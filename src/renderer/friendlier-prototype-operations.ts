@@ -108,6 +108,9 @@ export function createPrototypeOperations() {
   // Small fake save latency makes Saving -> Saved feedback possible to evaluate.
   const waitForSave = () => new Promise(resolve => setTimeout(resolve, 350));
   const operations: DesktopOperations = {
+    getOutputFolder: async () => ok(null),
+    chooseOutputFolder: unavailable,
+    clearOutputFolder: unavailable,
     getState: async () => ok(appState()),
     getUpdateState: async () => ok({ currentVersion: '0.2.0', automaticUpdatesEnabled: false, status: 'unavailable', message: 'Updates are unavailable in this prototype.' }),
     setAutomaticUpdates: unavailable,

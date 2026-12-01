@@ -188,6 +188,9 @@ export interface YearPackage extends Draft {
   activities: Activity[];
 }
 export interface ApplicationOperations extends ReviewOperations {
+  getOutputFolder(): Promise<Result<string | null>>;
+  chooseOutputFolder(): Promise<Result<{ cancelled: boolean; folder: string | null }>>;
+  clearOutputFolder(): Promise<Result<null>>;
   replaceFullDataset(input: import('./restore.js').ReplaceFullDataset): Promise<Result<import('./restore.js').RestoreOutcome>>;
   exportPortfolio(input: import('./forms.js').ExportForms): Promise<Result<import('./portfolio.js').PortfolioExportOutcome>>;
   getPortfolioProgress(): Promise<Result<import('./portfolio.js').PortfolioProgress>>;
