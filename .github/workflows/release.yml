@@ -47,6 +47,9 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
           NODE
+      - name: Verify release highlights and installation notes
+        if: github.event_name == 'push'
+        run: node scripts/release-notes.mjs > /dev/null
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -204,6 +207,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: release-assets
@@ -233,6 +242,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
+          node scripts/release-notes.mjs > release-notes.md
           flags=()
           if [[ "$VERSION" == *-* ]]; then
             flags+=(--prerelease)
@@ -241,5 +251,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "${assets[@]}" \
             --verify-tag --draft --title "SWCC $VERSION" --generate-notes \
-            --notes "Choose mac-arm64 for Apple Silicon, mac-x64 for Intel Macs (macOS 14+), or win-x64 for Windows 11. macOS DMGs are Developer ID signed and Apple-notarized: open the DMG and drag SWCC to Applications. Windows uses an unsigned per-user installer; SmartScreen may warn or managed policy may block it. Only override warnings for a trusted download, and never disable system protections globally. Install this first updater-enabled release manually; later published stable releases can be acquired in-app. If an in-app update is blocked by installation permissions or a read-only volume, use the matching manual installer. Update ZIPs, blockmaps, and latest*.yml files are updater assets; keep them attached. Back up existing SWCC data before upgrading. SHA256SUMS.txt lists checksums for the three manual installers." \
+            --notes-file release-notes.md \
             "${flags[@]}"

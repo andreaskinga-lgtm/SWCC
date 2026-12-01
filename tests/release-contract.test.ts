@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 
 const { version }: { version: string } = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const contractScript = resolve('scripts/release-contract.mjs');
+const releaseNotesScript = resolve('scripts/release-notes.mjs');
 const fixtureRoots: string[] = [];
 
 const windowsInstaller = {
@@ -128,6 +129,55 @@ function runContract(...args: string[]) {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   });
 }
+
+function releaseNotesFixture(releaseVersion: string, highlights?: string) {
+  const directory = fixtureDirectory();
+  mkdirSync(join(directory, 'docs', 'releases'), { recursive: true });
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({
+    version: '1.2.3',
+    productName: 'SWCC',
+    build: { publish: { provider: 'github', owner: 'example', repo: 'swcc' } },
+  }));
+  if (highlights !== undefined) writeFileSync(join(directory, 'docs', 'releases', `${releaseVersion}.md`), highlights);
+  return directory;
+}
+
+test.each(['1.2.3', '2.0.0-beta.1'])('release notes for %s put curated highlights before three matching installer links', releaseVersion => {
+  const highlights = "## What's new\n\n- A clearer annual workflow.\n";
+  const directory = releaseNotesFixture(releaseVersion, highlights);
+  const args = releaseVersion === '1.2.3' ? [] : ['--version', releaseVersion];
+  const result = spawnSync(process.execPath, [releaseNotesScript, ...args], { cwd: directory, encoding: 'utf8' });
+
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.startsWith(highlights)).toBe(true);
+  const links = [...result.stdout.matchAll(/\]\((https:\/\/[^)]+)\)/g)].map(match => match[1]);
+  expect(links).toEqual(['win-x64.exe', 'mac-arm64.dmg', 'mac-x64.dmg']
+    .map(suffix => `https://github.com/example/swcc/releases/download/v${releaseVersion}/SWCC-${releaseVersion}-${suffix}`));
+  expect(result.stdout).toContain(`## Download SWCC ${releaseVersion}`);
+  expect(result.stdout).toContain('## Install on a Mac\n\n1.');
+  expect(result.stdout).toContain('## Install on Windows\n\n1.');
+  expect(result.stdout).toContain('## Already using SWCC?');
+  expect(result.stdout).toContain('<details>');
+});
+
+test.each([undefined, '', "## What's new\n\n"])('release notes reject missing or empty version-specific highlights (%s)', highlights => {
+  const directory = releaseNotesFixture('1.2.3', highlights);
+  const result = spawnSync(process.execPath, [releaseNotesScript], { cwd: directory, encoding: 'utf8' });
+
+  expect(result.status).not.toBe(0);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain('Could not generate release notes:');
+  expect(result.stderr).toContain(join('docs', 'releases', '1.2.3.md'));
+});
+
+test('release notes reject a version that could escape the highlights directory', () => {
+  const directory = releaseNotesFixture('1.2.3');
+  const result = spawnSync(process.execPath, [releaseNotesScript, '--version', '../1.2.3'], { cwd: directory, encoding: 'utf8' });
+
+  expect(result.status).not.toBe(0);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain('Expected a release version');
+});
 
 test.skipIf(process.platform !== 'darwin')('native ICNS small representations render the sprout rather than corrupt pixels', () => {
   const iconset = join(fixtureDirectory(), 'small.iconset');
