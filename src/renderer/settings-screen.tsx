@@ -2,8 +2,9 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { DesktopOperations, UpdateState } from '../shared/application.js';
 import './settings.css';
+import { OutputFolderPanel } from './output-folder-panel.js';
 
-export type SettingsSection = 'updates' | 'backup';
+export type SettingsSection = 'updates' | 'backup' | 'output';
 
 export function ReadyUpdateNotice({ version, restart, dismiss }: {
   version: string;
@@ -151,7 +152,7 @@ export function SettingsScreen({ section, selectSection, disabled, operations, c
   operations: DesktopOperations;
   children: ReactNode;
 }) {
-  const sectionTitle = section === 'updates' ? 'Updates' : 'Backup & Restore';
+  const sectionTitle = section === 'updates' ? 'Updates' : section === 'output' ? 'Output folder' : 'Backup & Restore';
 
   return <>
     <div className="page-heading"><h1>Settings</h1></div>
@@ -160,12 +161,14 @@ export function SettingsScreen({ section, selectSection, disabled, operations, c
         onClick={() => selectSection('updates')}>Updates</button>
       <button type="button" disabled={disabled} aria-current={section === 'backup' ? 'page' : undefined}
         onClick={() => selectSection('backup')}>Backup &amp; Restore</button>
+      <button type="button" disabled={disabled} aria-current={section === 'output' ? 'page' : undefined}
+        onClick={() => selectSection('output')}>Output folder</button>
     </nav>
     <section className="settings-content" aria-labelledby="settings-section-title">
       <h2 id="settings-section-title">{sectionTitle}</h2>
       {section === 'updates'
         ? <UpdatesPanel operations={operations} />
-        : children}
+        : section === 'output' ? <OutputFolderPanel operations={operations} disabled={disabled} /> : children}
     </section>
   </>;
 }

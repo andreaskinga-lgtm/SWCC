@@ -67,6 +67,9 @@ export function rendererOperations(): DesktopOperations {
     return initial;
   }
   return {
+    getOutputFolder: unexpected('getOutputFolder'),
+    chooseOutputFolder: unexpected('chooseOutputFolder'),
+    clearOutputFolder: unexpected('clearOutputFolder'),
     getState: async () => ok(state()),
     acknowledgeStorage: async () => { data.acknowledgedAt = now; persist(); return ok(state()); },
     createYear: async year => {

@@ -9,6 +9,9 @@ async function invoke<T>(channel: string, input?: unknown, failureMessage = 'The
   }
 }
 const operations: DesktopOperations = {
+  getOutputFolder: () => invoke('swcc:get-output-folder'),
+  chooseOutputFolder: () => invoke('swcc:choose-output-folder'),
+  clearOutputFolder: () => invoke('swcc:clear-output-folder'),
   replaceFullDataset: input => invoke('swcc:replace-full-dataset', input),
   exportPortfolio: input => invoke('swcc:export-portfolio', input),
   getPortfolioProgress: () => invoke('swcc:get-portfolio-progress'),
