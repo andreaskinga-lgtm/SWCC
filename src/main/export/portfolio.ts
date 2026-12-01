@@ -12,7 +12,7 @@ import type { AnnualFormsSnapshot, FormsSystem } from './forms.js';
 import { exportDestination } from './destination.js';
 
 export interface PortfolioSystem {
-  chooseDestination: (suggestedName: string) => Promise<string | null>;
+  chooseDestination: (suggestedName: string, defaultPath?: string) => Promise<string | null>;
   openOutput?: (partialPath: string) => Writable;
 }
 export interface PortfolioSnapshot extends AnnualFormsSnapshot {
