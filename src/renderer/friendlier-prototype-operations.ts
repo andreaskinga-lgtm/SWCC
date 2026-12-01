@@ -56,7 +56,7 @@ export function createPrototypeOperations() {
   for (const pkg of records) {
     const progress = { visitedPages: [...new Set(REVIEW_SECTIONS.flatMap(section => [...section.pages])), 48],
       resourcesLaunchedAt: pkg.createdAt };
-    reviews.set(pkg.id, { ...progress, packageId: pkg.id, page: 2, offset: 0, zoom: 1,
+    reviews.set(pkg.id, { ...progress, packageId: pkg.id, page: 2, offset: 0, zoom: 1, zoomMode: 'auto',
       documentId: 'ethics-2018', reviewRevision: 1, resourcesAvailable: true, readiness: reviewReadiness(progress) });
   }
   function appState(): AppState {
@@ -130,7 +130,7 @@ export function createPrototypeOperations() {
       records.unshift(pkg); selectedId = pkg.id;
       counters.set(pkg.id, { goal: 0, activity: 0 });
       const progress = { visitedPages: [], resourcesLaunchedAt: null };
-      reviews.set(pkg.id, { ...progress, packageId: pkg.id, page: 1, offset: 0, zoom: 1,
+      reviews.set(pkg.id, { ...progress, packageId: pkg.id, page: 1, offset: 0, zoom: 1, zoomMode: 'auto',
         documentId: 'ethics-2018', reviewRevision: 1, resourcesAvailable: false, readiness: reviewReadiness(progress) });
       pkg.stepCompletions.review = { completedAt: null, completedRevision: null };
       publish(); return ok(pkg);

@@ -339,12 +339,14 @@ test('explicit restart flushes pending draft and review input and installs reope
   expect(updaterCallTypes()).toEqual(['check', 'download', 'install']);
   await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.locator('canvas')).toBeVisible();
+  await page.setViewportSize({ width: 2200, height: 900 });
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await page.evaluate(() => window.swcc.restartToUpdate());
   await expect.poll(() => desktop.windows().length).toBe(0);
   await openUpdates('available', nextVersion, true);
   expect(await page.evaluate(id => window.swcc.getReview(id), pkg.id))
-    .toMatchObject({ ok: true, value: { zoom: 125 } });
+    .toMatchObject({ ok: true, value: { zoom: 110, zoomMode: 'manual' } });
   expect(updaterCallTypes()).toEqual(['check', 'download', 'install', 'install']);
 });
 

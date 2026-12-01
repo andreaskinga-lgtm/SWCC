@@ -40,7 +40,7 @@ export function Review({ packageId, year, operations, session, feedback, busy }:
       <div className="review-list">{state.readiness.sections.map(section => <div className="review-row" key={section.id}>
         <button type="button" className={section.pages.some(page => page === state.page) ? 'reading' : ''}
           aria-label={`${section.label} — ${section.checked ? 'reviewed' : 'not reviewed'}`}
-          onClick={() => session.move(section.pages[0], 0, state.zoom)}>
+          onClick={() => session.move(section.pages[0], 0, state.zoom, state.zoomMode)}>
           {section.checked ? <CheckCircle2 size={18} aria-hidden="true" /> : <Circle size={18} aria-hidden="true" />}
           <span>{section.label}<small>Page{section.pages.length > 1 ? 's' : ''} {section.pages[0]}{section.pages.length > 1 ? `–${section.pages.at(-1)}` : ''}</small></span>
         </button>
@@ -56,6 +56,6 @@ export function Review({ packageId, year, operations, session, feedback, busy }:
           <button className="text-button" disabled={snapshot.status === 'Saving'} onClick={() => session.resetResources()}>Reset resources action</button></>}
       </section>
       <AnnualStepCard step="review" feedback={feedback} />
-    </aside><PdfReader key={packageId} operations={operations} position={state} onPosition={(page, offset, zoom) => session.move(page, offset, zoom)} onVisit={page => session.visit(page)} /></div>}
+    </aside><PdfReader key={packageId} operations={operations} position={state} onPosition={(page, offset, zoom, mode) => session.move(page, offset, zoom, mode)} onVisit={page => session.visit(page)} /></div>}
   </>;
 }

@@ -18,6 +18,9 @@ main.standards-review { max-width: none; min-width: 0; }
 .reader-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
 .toolbar-group { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .reader-icon { display: flex; padding: 6px; border: 0; background: white; color: var(--accent); }
+.reader-icon:disabled { cursor: not-allowed; }
+.reader-auto { padding: 5px 8px; border-radius: 4px; background: white; color: var(--accent); }
+.reader-auto[aria-pressed="true"] { background: var(--leaf); }
 .page-input { display: flex; align-items: center; gap: 6px; }
 .page-input input { width: 52px; padding: 5px; border: 1px solid #bac6a7; border-radius: 4px; color: #303b25; background: white; }
 .pdf-viewport { min-height: 420px; overflow: auto; scrollbar-gutter: stable; padding: 24px; background: #e3e5e8; display: flex; align-items: flex-start; flex-direction: column; }

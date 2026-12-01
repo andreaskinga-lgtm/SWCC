@@ -34,6 +34,8 @@ export interface ReviewPosition {
   page: number;
   /** Scroll offset as a fraction of the rendered page height. */
   offset: number;
+  zoomMode: 'auto' | 'manual';
+  /** Document-relative manual percentage; retained but inactive in automatic mode. */
   zoom: number;
 }
 export interface ReviewState extends ReviewProgress, ReviewPosition {

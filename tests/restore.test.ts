@@ -15,6 +15,7 @@ import type { RestoreSystem } from '../src/main/data/restore.js';
 import type { EvidenceSystem } from '../src/main/data/evidence.js';
 import { Writable } from 'node:stream';
 import type { PortfolioSystem } from '../src/main/export/portfolio.js';
+import { migrate } from '../src/main/data/migrations.js';
 
 function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.message);
@@ -158,7 +159,7 @@ test('only the explicitly confirmed validated preview replaces all years and kee
   expect(readdirSync(resolve(root, 'restore-staging'))).toEqual(['unrelated']);
 });
 
-test.each(['current', 'legacy'] as const)('%s Full backup/Restore preserves evidence bytes and associations with assigned year-unique names', async version => {
+test.each(['current', 'current-auto', 'schema-11', 'schema-10', 'schema-9', 'schema-8', 'legacy'] as const)('%s Full backup/Restore preserves evidence bytes and associations with assigned year-unique names', async version => {
   const f = await fixture();
   let pkg = value(await f.operations.openYear(f.pkg.id));
   pkg = value(await f.operations.createActivity({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Second activity' }));
@@ -175,6 +176,11 @@ test.each(['current', 'legacy'] as const)('%s Full backup/Restore preserves evid
   }
   const assigned = value(await f.operations.getEvidence(pkg.id));
   expect(assigned.map(entry => entry.originalName)).toEqual(['notes.txt', '_CON.txt', '_con (2).txt']);
+  const current = version === 'current' || version === 'current-auto';
+  const savedReview = value(await f.operations.saveReviewPosition({
+    packageId: pkg.id, page: 19, offset: 0.25, zoom: current ? 35 : version === 'schema-10' ? 25 : version === 'schema-9' ? 50 : 75,
+    zoomMode: version === 'current-auto' ? 'auto' : 'manual',
+  }));
   value(await f.operations.createFullBackup());
   const files = await contents(f.archive);
   const manifest = JSON.parse(files.get('manifest.json')!.toString()) as FullBackupManifest;
@@ -186,14 +192,27 @@ test.each(['current', 'legacy'] as const)('%s Full backup/Restore preserves evid
   try {
     expect(db.prepare('SELECT original_filename AS name FROM evidence_attachments ORDER BY reference_number').all())
       .toEqual(assigned.map(entry => ({ name: entry.originalName })));
-    if (version === 'legacy') {
-      db.exec(`UPDATE evidence_attachments SET original_filename =
-        CASE reference_number WHEN 1 THEN 'notes.txt' WHEN 2 THEN 'CON.txt' ELSE '_con.txt' END`);
-      db.pragma('user_version = 7');
-      manifest.schemaVersion = 7;
+    if (!current) {
+      const schemaVersion = version === 'legacy' ? 7 : version === 'schema-8' ? 8 : version === 'schema-9' ? 9 : version === 'schema-10' ? 10 : 11;
+      const historical = new Database(':memory:');
+      try {
+        migrate(historical, schemaVersion);
+        const { sql } = historical.prepare("SELECT sql FROM sqlite_master WHERE name = 'review_states'").get() as { sql: string };
+        const columns = `package_id, document_id, page, offset, zoom, resources_launched_at${schemaVersion >= 11 ? ', zoom_mode' : ''}`;
+        db.exec(`ALTER TABLE review_states RENAME TO saved_review_states;
+          ${sql};
+          INSERT INTO review_states (${columns}) SELECT ${columns} FROM saved_review_states;
+          DROP TABLE saved_review_states;`);
+      } finally { historical.close(); }
+      if (version === 'legacy') {
+        db.exec(`UPDATE evidence_attachments SET original_filename =
+          CASE reference_number WHEN 1 THEN 'notes.txt' WHEN 2 THEN 'CON.txt' ELSE '_con.txt' END`);
+      }
+      db.pragma(`user_version = ${schemaVersion}`);
+      manifest.schemaVersion = schemaVersion;
     }
   } finally { db.close(); }
-  if (version === 'legacy') {
+  if (!current) {
     const bytes = readFileSync(snapshot);
     files.set('database.sqlite', bytes);
     const inventory = manifest.files.find(file => file.path === 'database.sqlite')!;
@@ -208,12 +227,14 @@ test.each(['current', 'legacy'] as const)('%s Full backup/Restore preserves evid
   if (inspected.cancelled) throw new Error('Unexpected cancellation');
   value(await f.operations.replaceFullDataset({ previewId: inspected.preview.id, confirmed: true }));
   expect(value(await f.operations.getEvidence(pkg.id))).toEqual(assigned);
+  expect(value(await f.operations.getReview(pkg.id))).toEqual(savedReview);
   expect(value(await f.operations.openYear(pkg.id)).activities).toEqual(pkg.activities);
   expect(readFileSync(f.hostile)).toEqual(archiveBefore);
   f.app.close(); apps.splice(apps.indexOf(f.app), 1);
   const reopened = openApplication(f.root);
   apps.push(reopened);
   expect(value(await reopened.operations.getEvidence(pkg.id))).toEqual(assigned);
+  expect(value(await reopened.operations.getReview(pkg.id))).toEqual(savedReview);
 });
 
 function restarted(root: string, archive: string, boundary = '', mode = 'read') {
@@ -502,7 +523,7 @@ test.each(['fresh installation', 'populated replacement'])('%s reproduces all st
       peerFeedback: 'Not applicable', learningNeeds: 'Known learning needs', annualStandards: ['code-of-ethics'] } }));
   value(await operations.recordReviewVisits({ packageId: pkg.id, pages: Array.from({ length: 48 }, (_, index) => index + 1) }));
   value(await operations.launchReviewResources(pkg.id));
-  value(await operations.saveReviewPosition({ packageId: pkg.id, page: 38, offset: 0.5, zoom: 125 }));
+  value(await operations.saveReviewPosition({ packageId: pkg.id, page: 38, offset: 0.5, zoom: 125, zoomMode: 'manual' }));
   expect(value(await operations.getWorkflow(pkg.id)).status).toBe('Complete');
   // The second year's blank dates and incomplete state must not be repaired into completed records.
   let past = value(await operations.openYear(value(await operations.getState()).years.find(year => year.year === 2025)!.id));

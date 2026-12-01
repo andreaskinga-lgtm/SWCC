@@ -81,6 +81,8 @@ async function readerGeometry() {
     return {
       pageWidth: rect.width,
       pageHeight: rect.height,
+      pixelWidth: canvas.width,
+      pixelRatio: window.devicePixelRatio,
       usableWidth: root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       horizontalOverflow: root.scrollWidth - root.clientWidth,
       documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -102,31 +104,48 @@ async function resizeReader(width: number, height: number) {
   await expect(page.locator('canvas')).toBeVisible();
 }
 
-test('reader fits normal, wide and ultrawide viewports without stretching the checklist or other screens', async () => {
-  for (const width of [1440, 2200, 3200]) {
+test('Auto fits narrow windows and caps document zoom at 100% in wide and ultrawide windows', async () => {
+  await goTo(19);
+  for (const width of [620, 1440, 2200, 3200]) {
     await resizeReader(width, 1000);
     await expect.poll(async () => {
       const geometry = await readerGeometry();
-      return Math.abs(geometry.pageWidth - geometry.usableWidth);
+      return Math.abs(geometry.pageWidth - Math.min(geometry.usableWidth, 816));
     }).toBeLessThanOrEqual(1);
+    await expect(page.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const geometry = await readerGeometry();
     expect(geometry.horizontalOverflow).toBeLessThanOrEqual(1);
     expect(geometry.documentOverflow).toBeLessThanOrEqual(1);
-    expect(geometry.pageHeight).toBeGreaterThan(geometry.readerBottom - geometry.readerTop);
-    expect(await page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Section checklist' }) }).evaluate(element => element.getBoundingClientRect().width)).toBe(290);
-    if (width === 2200) expect(geometry.pageWidth).toBeGreaterThan(1500);
-    if (width === 3200) expect(geometry.pageWidth).toBeGreaterThan(2500);
+    expect(geometry.pixelWidth).toBeGreaterThanOrEqual(Math.floor(geometry.pageWidth * geometry.pixelRatio));
+    if (width >= 1440) {
+      await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${Math.round(Math.min(100, geometry.usableWidth / 816 * 100))}%`);
+      expect(await page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Section checklist' }) }).evaluate(element => element.getBoundingClientRect().width)).toBe(290);
+    } else {
+      expect(geometry.pageWidth).toBeLessThan(816);
+    }
   }
+  await resizeReader(1000, 800);
+  await expect.poll(async () => Number.parseInt((await page.getByLabel('PDF zoom', { exact: true }).textContent())!, 10)).toBeLessThan(100);
+  const automatic = Number.parseInt((await page.getByLabel('PDF zoom', { exact: true }).textContent())!, 10);
+  expect(automatic).toBeLessThan(100);
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${automatic + 10}%`);
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${automatic}%`);
+  await resizeReader(3200, 1000);
   await page.getByRole('navigation').getByRole('button', { name: 'Year overview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Year overview' })).toBeVisible();
   await expect.poll(() => page.getByRole('main').evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(1500);
 });
 
-test('fit-relative zoom and the reading passage survive width and stacking transitions', async () => {
-  await resizeReader(1440, 800);
+test('manual document zoom locks text size and preserves the reading passage across width and stacking transitions', async () => {
+  await resizeReader(2200, 800);
   await goTo(19);
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('125%');
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('110%');
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('120%');
+  await expect(page.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('canvas')).toBeVisible();
   await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
     root.scrollTop = root.querySelector('canvas')!.getBoundingClientRect().height * 0.3;
@@ -136,32 +155,38 @@ test('fit-relative zoom and the reading passage survive width and stacking trans
   for (const width of [2200, 620, 1000, 1440]) {
     await resizeReader(width, 800);
     await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
-    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('125%');
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('120%');
     await expect.poll(async () => {
       const geometry = await readerGeometry();
-      return Math.abs(geometry.pageWidth / geometry.usableWidth - 1.25);
-    }).toBeLessThan(0.002);
+      return Math.abs(geometry.pageWidth - 816 * 1.2);
+    }).toBeLessThanOrEqual(1);
     await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
     expect((await readerGeometry()).documentOverflow).toBeLessThanOrEqual(1);
     const horizontalScroll = await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
       root.scrollLeft = root.scrollWidth;
       return root.scrollLeft;
     });
-    expect(horizontalScroll).toBeGreaterThan(0);
+    if ((await readerGeometry()).usableWidth < 816 * 1.2) expect(horizontalScroll).toBeGreaterThan(0);
+    else expect(horizontalScroll).toBe(0);
     if (width === 620) {
       const checklistTop = await page.getByRole('heading', { name: 'Section checklist' }).evaluate(element => element.getBoundingClientRect().top);
       expect(checklistTop).toBeGreaterThan((await readerGeometry()).readerBottom);
     }
   }
+  await resizeReader(2200, 800);
+  await page.getByRole('button', { name: 'Auto', exact: true }).click();
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
+  await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
 });
 
-test('native maximize and restore retain the page and reading passage at fit width', async () => {
+test('native maximize and restore retain Auto and the reading passage with only necessary boundary clamping', async () => {
   await goTo(14);
   const viewport = page.getByRole('region', { name: 'PDF page viewport' });
   await viewport.evaluate(root => { root.scrollTop = root.querySelector('canvas')!.getBoundingClientRect().height * 0.2; });
   await expect.poll(async () => (await review()).offset).toBeCloseTo(0.2, 2);
   const original = await readerGeometry();
   for (const maximize of [true, false]) {
+    const previous = await readerGeometry();
     await desktop.evaluate(({ BrowserWindow }, maximize) => {
       const reader = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('file:'))!;
       if (maximize) reader.maximize();
@@ -174,43 +199,94 @@ test('native maximize and restore retain the page and reading passage at fit wid
     });
     console.log('Review native window', { maximize, native, viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight, focused: document.hasFocus() })) });
     await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('14');
-    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
-    await expect.poll(async () => Math.abs((await readerGeometry()).pageWidth - (await readerGeometry()).usableWidth)).toBeLessThanOrEqual(1);
-    await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
-    if (maximize) expect((await readerGeometry()).pageWidth).toBeGreaterThan(original.pageWidth);
+    await expect(page.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => {
+      const geometry = await readerGeometry();
+      return Math.abs(geometry.pageWidth - Math.min(geometry.usableWidth, 816));
+    }).toBeLessThanOrEqual(1);
+    await expect.poll(async () => {
+      const expected = await viewport.evaluate((root, passage) => {
+        const height = root.querySelector('canvas')!.getBoundingClientRect().height;
+        const padding = parseFloat(getComputedStyle(root).paddingTop);
+        const offset = Math.max(0, Math.min(passage * height + padding, root.scrollHeight - root.clientHeight));
+        return (offset - padding) / height;
+      }, previous.passage);
+      return Math.abs((await readerGeometry()).passage - expected);
+    }).toBeLessThan(0.003);
+    if (maximize) expect((await readerGeometry()).pageWidth).toBeGreaterThanOrEqual(original.pageWidth - 1);
     else expect((await readerGeometry()).pageWidth).toBeCloseTo(original.pageWidth, 0);
   }
 });
 
-test('zoom retains its range and saved 100% reopens fitted to the new width', async () => {
-  await resizeReader(1440, 800);
+test('manual zoom changes by ten points with clamped limits; Auto restores the 100% ceiling and survives restart', async () => {
+  await resizeReader(2200, 800);
   await goTo(19);
-  for (const zoom of [75, 100, 125, 150, 175, 200]) {
-    await page.getByRole('button', { name: zoom === 75 ? 'Zoom out' : 'Zoom in', exact: true }).click();
+  const steps = [
+    ...[90, 80, 70, 60, 50, 40, 30, 25].map(zoom => ({ zoom, direction: 'out' })),
+    ...[35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175, 185, 195, 200].map(zoom => ({ zoom, direction: 'in' })),
+  ];
+  for (const { zoom, direction } of steps) {
+    await page.getByRole('button', { name: `Zoom ${direction}`, exact: true }).click();
     await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${zoom}%`);
     await expect.poll(async () => {
       const geometry = await readerGeometry();
-      return Math.abs(geometry.pageWidth / geometry.usableWidth - zoom / 100);
+      return Math.abs(geometry.pageWidth / 816 - zoom / 100);
     }).toBeLessThan(0.002);
-    if (zoom === 75) await expect(page.getByRole('button', { name: 'Zoom out', exact: true })).toBeDisabled();
+    if (zoom === 25) {
+      await expect(page.getByRole('button', { name: 'Zoom out', exact: true })).toBeDisabled();
+      await page.getByRole('navigation').getByRole('button', { name: 'Year overview', exact: true }).click();
+      await expect.poll(async () => (await review()).zoom).toBe(25);
+      await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
+      await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('25%');
+    } else await expect(page.getByRole('button', { name: 'Zoom out', exact: true })).toBeEnabled();
   }
   await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeDisabled();
-  for (const zoom of [175, 150, 125, 100]) {
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).hover();
+  await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toHaveCSS('cursor', 'not-allowed');
+  for (const zoom of [190, 180, 170, 160, 150, 140, 130, 120, 110, 100]) {
     await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${zoom}%`);
   }
   await page.getByRole('navigation').getByRole('button', { name: 'Year overview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Year overview' })).toBeVisible();
   await expect.poll(async () => (await review()).zoom).toBe(100);
+  expect((await review()).zoomMode).toBe('manual');
   await page.setViewportSize({ width: 2200, height: 800 });
   await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
   await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
   await expect.poll(async () => {
     const geometry = await readerGeometry();
-    return Math.abs(geometry.pageWidth - geometry.usableWidth);
+    return Math.abs(geometry.pageWidth - 816);
   }).toBeLessThanOrEqual(1);
-  expect((await readerGeometry()).pageWidth).toBeGreaterThan(1500);
+  const auto = page.getByRole('button', { name: 'Auto', exact: true });
+  await expect(auto).toHaveAttribute('aria-pressed', 'false');
+  await auto.click();
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
+  await expect.poll(async () => (await review()).zoomMode).toBe('auto');
+  await desktop.close();
+  await launch();
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
+  await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
+  await expect(page.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => {
+    const geometry = await readerGeometry();
+    return Math.abs(geometry.pageWidth - Math.min(geometry.usableWidth, 816));
+  }).toBeLessThanOrEqual(1);
+});
+
+test('disabled zoom-out control shows an unavailable cursor instead of a busy cursor', async () => {
+  const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+  await expect(zoomOut).toBeEnabled();
+  for (let clicks = 0; clicks < 8; clicks++) {
+    if (await zoomOut.isDisabled()) break;
+    await zoomOut.click();
+    await expect(page.locator('canvas')).toBeVisible();
+  }
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('25%');
+  await expect(zoomOut).toBeDisabled();
+  await zoomOut.hover();
+  await expect(zoomOut).toHaveCSS('cursor', 'not-allowed');
 });
 
 for (const rejected of [false, true]) test(`reader activation ${rejected ? 'rejection' : 'failed Result'} is visible and retry resumes actual viewport tracking`, async () => {
@@ -262,8 +338,9 @@ test('local real PDF display checks only visited pages; jumps, years and restart
   await goTo(48);
   await expect(page.getByRole('button', { name: 'Open resources', exact: true })).toBeVisible();
   expect((await review()).readiness.ready).toBe(false);
+  await resizeReader(2200, 800);
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await expect.poll(async () => (await review()).zoom).toBe(125);
+  await expect.poll(async () => (await review()).zoom).toBe(110);
   await page.getByRole('button', { name: 'All years', exact: true }).click();
   await page.getByLabel('New package year').fill('2025');
   await page.getByLabel('New package year').press('Enter');
@@ -277,7 +354,8 @@ test('local real PDF display checks only visited pages; jumps, years and restart
   await launch();
   await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
   await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('48');
-  expect((await review()).zoom).toBe(125);
+  expect((await review()).zoom).toBe(110);
+  expect((await review()).zoomMode).toBe('manual');
   expect((await review()).visitedPages).toEqual(expect.arrayContaining([11, 12, 13, 14, 15, 48]));
   expect(remoteRequests).toEqual([]);
 });
@@ -387,9 +465,10 @@ test('compact windows keep PDF scrolling contained and checklist and reader cont
     await page.getByRole('button', { name: 'Next PDF page', exact: true }).click();
     await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('39');
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('125%');
+    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
+    await expect(page.locator('canvas')).toBeVisible();
     await page.getByRole('button', { name: 'Previous PDF page', exact: true }).click();
     await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('38');
     await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).focus();
@@ -398,16 +477,16 @@ test('compact windows keep PDF scrolling contained and checklist and reader cont
 });
 
 test('height changes retain the reading passage and zoom with stable classic scrollbars', async () => {
-  await resizeReader(1440, 800);
+  await resizeReader(2200, 800);
   await page.addStyleTag({ content: '.pdf-viewport::-webkit-scrollbar { width: 16px; height: 16px; }' });
   await goTo(19);
-  for (const zoom of [125, 150, 175]) {
+  for (const zoom of [110, 120, 130, 140, 150, 160, 170, 180]) {
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${zoom}%`);
   }
   await expect.poll(async () => {
     const geometry = await readerGeometry();
-    return Math.abs(geometry.pageWidth / geometry.usableWidth - 1.75);
+    return Math.abs(geometry.pageWidth / 816 - 1.8);
   }).toBeLessThan(0.002);
   const viewport = page.getByRole('region', { name: 'PDF page viewport' });
   await viewport.evaluate(root => { root.scrollTop = root.querySelector('canvas')!.getBoundingClientRect().height * 0.28; });
@@ -423,10 +502,10 @@ test('height changes retain the reading passage and zoom with stable classic scr
     await resizeReader(size.width, size.height);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
-    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('175%');
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('180%');
     await expect.poll(async () => {
       const geometry = await readerGeometry();
-      return Math.abs(geometry.pageWidth / geometry.usableWidth - 1.75);
+      return Math.abs(geometry.pageWidth / 816 - 1.8);
     }).toBeLessThan(0.002);
     await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
     const stable = await viewport.evaluate(async root => {

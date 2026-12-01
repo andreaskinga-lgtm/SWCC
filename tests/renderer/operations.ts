@@ -61,7 +61,7 @@ export function rendererOperations(): DesktopOperations {
     if (existing) return existing;
     const progress = data.reviewProgress?.[id] ?? { visitedPages: [], resourcesLaunchedAt: null };
     const initial: ReviewState = {
-      ...progress, packageId: id, documentId: 'ethics-2018', page: 1, offset: 0, zoom: 100,
+      ...progress, packageId: id, documentId: 'ethics-2018', page: 1, offset: 0, zoom: 100, zoomMode: 'auto',
       reviewRevision: 0, resourcesAvailable: false, readiness: reviewReadiness(progress),
     };
     reviews.set(id, initial);

@@ -37,11 +37,11 @@ export class ReviewSession {
     this.pendingVisits.clear();
     this.update({ record: result.value, status: 'Saved', error: null });
   }
-  move(page: number, offset: number, zoom: number) {
+  move(page: number, offset: number, zoom: number, zoomMode: ReviewPosition['zoomMode']) {
     const record = this.current.record;
-    if (!record || record.page === page && record.offset === offset && record.zoom === zoom) return;
-    this.position = { packageId: record.packageId, page, offset, zoom };
-    this.update({ record: { ...record, page, offset, zoom }, status: this.current.error ? 'Not saved' : 'Saving' });
+    if (!record || record.page === page && record.offset === offset && record.zoom === zoom && record.zoomMode === zoomMode) return;
+    this.position = { packageId: record.packageId, page, offset, zoom, zoomMode };
+    this.update({ record: { ...record, page, offset, zoom, zoomMode }, status: this.current.error ? 'Not saved' : 'Saving' });
     clearTimeout(this.timer);
     if (!this.current.error) this.timer = setTimeout(() => { void this.flush().catch(() => {}); }, 150);
   }
@@ -120,7 +120,7 @@ export class ReviewSession {
       }
       this.jobs.shift();
       const latest = this.current.record;
-      this.update({ record: latest ? { ...result.value, page: latest.page, offset: latest.offset, zoom: latest.zoom } : result.value });
+      this.update({ record: latest ? { ...result.value, page: latest.page, offset: latest.offset, zoom: latest.zoom, zoomMode: latest.zoomMode } : result.value });
     }
     this.failureReported = false;
     this.explicitRetry = false;

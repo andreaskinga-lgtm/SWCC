@@ -1,13 +1,13 @@
 import type Database from 'better-sqlite3';
 import { assessmentMigration } from './assessment-migration.js';
 import { goalsMigration } from './goals-migration.js';
-import { reviewMigration } from './review-migration.js';
+import { reviewManualZoomMigration, reviewMigration, reviewSizingMigration, reviewZoomMigration } from './review-migration.js';
 import { activitiesMigration } from './activities-migration.js';
 import { evidenceMigration } from './evidence-migration.js';
 import { completionMigration } from './completion-migration.js';
 import { evidenceNamesMigration } from './evidence-names-migration.js';
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 12;
 const migrations = [
   `
   CREATE TABLE year_packages (
@@ -48,11 +48,18 @@ const migrations = [
   evidenceMigration,
   completionMigration,
   evidenceNamesMigration,
+  reviewZoomMigration(50),
+  reviewZoomMigration(25),
+  reviewSizingMigration,
+  reviewManualZoomMigration,
 ];
 
-export function migrate(db: Database.Database) {
-  const version = db.pragma('user_version', { simple: true }) as number;
-  if (version > SCHEMA_VERSION) throw new Error(`Dataset schema ${version} is newer than supported schema ${SCHEMA_VERSION}. Install a compatible SWCC build. Existing records were not replaced.`);
+export function migrate(db: Database.Database, targetVersion = SCHEMA_VERSION) {
+  if (!Number.isInteger(targetVersion) || targetVersion < 1 || targetVersion > SCHEMA_VERSION)
+    throw new Error(`Unsupported migration target schema ${targetVersion}.`);
+  let version = db.pragma('user_version', { simple: true }) as number;
+  if (version > targetVersion) throw new Error(`Dataset schema ${version} is newer than supported schema ${targetVersion}. Install a compatible SWCC build. Existing records were not replaced.`);
+  if (version === targetVersion) return;
   db.transaction(() => {
     // Ticket 06's parallel build used version 2 for review, before assessment/goals merged.
     if (version === 2) {
@@ -63,17 +70,14 @@ export function migrate(db: Database.Database) {
           || hasTable('annual_standards') || hasTable('learning_goals')) {
           throw new Error('Dataset schema 2 has an unrecognized migration layout. Preserve the dataset and recover with a compatible SWCC build.');
         }
+        if (targetVersion < 4) throw new Error('Parallel review datasets require integrated schema 4 or later.');
         db.exec(assessmentMigration);
         db.exec(goalsMigration);
-        db.exec(activitiesMigration);
-        db.exec(evidenceMigration);
-        db.exec(completionMigration);
-        evidenceNamesMigration(db);
-        db.pragma(`user_version = ${SCHEMA_VERSION}`);
-        return;
+        version = 4;
+        db.pragma(`user_version = ${version}`);
       }
     }
-    for (let index = version; index < migrations.length; index++) {
+    for (let index = version; index < targetVersion; index++) {
       const migration = migrations[index];
       if (typeof migration === 'string') db.exec(migration);
       else migration(db);

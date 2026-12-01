@@ -36,7 +36,7 @@ function validInstant(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)
     && !value.startsWith('0000') && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
-let supportedSchema: string | undefined;
+const supportedSchemas = new Map<number, string>();
 function schemaSignature(db: Database.Database) {
   const rows = db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all() as
     { type: string; name: string; tbl_name: string; sql: string | null }[];
@@ -45,10 +45,15 @@ function schemaSignature(db: Database.Database) {
     sql: row.sql?.match(/'(?:[^']|'')*'|"(?:""|[^"])*"|[^\s'"]+/g)?.join(' ') ?? null,
   })));
 }
-function validateSchema(db: Database.Database) {
-  if (!supportedSchema) {
+function validateSchema(db: Database.Database, version: number) {
+  let supportedSchema = supportedSchemas.get(version);
+  if (supportedSchema === undefined) {
     const reference = new Database(':memory:');
-    try { migrate(reference); supportedSchema = schemaSignature(reference); }
+    try {
+      migrate(reference, version);
+      supportedSchema = schemaSignature(reference);
+      supportedSchemas.set(version, supportedSchema);
+    }
     finally { reference.close(); }
   }
   if (schemaSignature(db) !== supportedSchema)
@@ -96,8 +101,10 @@ function validateStoredTypes(db: Database.Database, signal: AbortSignal) {
         || (row.page as number) < 1 || (row.page as number) > 48))
         throw new Error('Review document identity or physical page is invalid.');
       if (name === 'review_states' && ((row.offset as number) < 0 || (row.offset as number) > 1
-        || (row.zoom as number) < 75 || (row.zoom as number) > 200 || (row.zoom as number) % 25 !== 0))
+        || (row.zoom as number) < 25 || (row.zoom as number) > 200))
         throw new Error('Review reader position or zoom is invalid.');
+      if (name === 'review_states' && row.zoom_mode !== undefined && !['auto', 'manual'].includes(row.zoom_mode as string))
+        throw new Error('Review sizing mode is invalid.');
       if (name === 'step_completions' && !['review', 'assessment', 'plan'].includes(row.step as string))
         throw new Error('An annual manual completion step is invalid.');
       if (name === 'evidence_attachments' && (!(row.original_filename as string).length
@@ -148,8 +155,9 @@ export function manifestFrom(bytes: Buffer): FullBackupManifest {
   object(manifest, ['kind', 'archiveVersion', 'schemaVersion', 'appId', 'sourceSetId', 'createdAt', 'dataRevision', 'files']);
   if (manifest.kind !== 'full-backup') throw new Error('This archive is not a full-app backup.');
   if (manifest.archiveVersion !== 1) throw new Error('This backup archive version is unsupported. Use a compatible SWCC build.');
-  if (manifest.schemaVersion !== SCHEMA_VERSION && manifest.schemaVersion !== LEGACY_BACKUP_SCHEMA_VERSION)
-    throw new Error(`Unsupported backup schema. This build inspects schemas ${LEGACY_BACKUP_SCHEMA_VERSION} and ${SCHEMA_VERSION}; use a compatible SWCC build.`);
+  if (typeof manifest.schemaVersion !== 'number' || !Number.isInteger(manifest.schemaVersion)
+    || manifest.schemaVersion < LEGACY_BACKUP_SCHEMA_VERSION || manifest.schemaVersion > SCHEMA_VERSION)
+    throw new Error(`Unsupported backup schema. This build inspects schemas ${LEGACY_BACKUP_SCHEMA_VERSION} through ${SCHEMA_VERSION}; use a compatible SWCC build.`);
   if (manifest.appId !== 'org.swcc.desktop') throw new Error('This archive belongs to a different application.');
   if (manifest.sourceSetId !== SOURCE_SET_ID) throw new Error('The backup source set is incompatible with the supplied SWCC documents.');
   if (!validInstant(manifest.createdAt))
@@ -342,13 +350,13 @@ export function validateDataset(directory: string, manifest: FullBackupManifest,
     try {
       db.pragma('trusted_schema = OFF');
       db.pragma('query_only = ON');
-      validateSchema(db);
+      validateSchema(db, manifest.schemaVersion);
       validateStoredTypes(db, signal);
       if (db.pragma('integrity_check', { simple: true }) !== 'ok' || (db.pragma('foreign_key_check') as unknown[]).length)
         throw new Error('The staged database failed its integrity or relationship check.');
       if (db.pragma('user_version', { simple: true }) !== manifest.schemaVersion)
         throw new Error('The database schema version disagrees with the manifest.');
-      if (manifest.schemaVersion === SCHEMA_VERSION) {
+      if (manifest.schemaVersion !== LEGACY_BACKUP_SCHEMA_VERSION) {
         validateEvidenceNames(db.prepare(`SELECT package_id AS packageId,
           original_filename AS originalName, type FROM evidence_attachments`).iterate() as
           Iterable<{ packageId: string; originalName: string; type: string }>);

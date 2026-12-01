@@ -11,10 +11,10 @@ class ReviewFailure extends Error {
   constructor(readonly code: OperationError['code'], message: string) { super(message); }
 }
 export function readReviewProgress(db: Database.Database, id: string) {
-  const position = db.prepare(`SELECT page, offset, zoom, resources_launched_at AS resourcesLaunchedAt FROM review_states
-    WHERE package_id = ? AND document_id = ?`).get(id, REVIEW_DOCUMENT_ID) as Pick<ReviewState, 'page' | 'offset' | 'zoom' | 'resourcesLaunchedAt'> | undefined;
+  const position = db.prepare(`SELECT page, offset, zoom, zoom_mode AS zoomMode, resources_launched_at AS resourcesLaunchedAt FROM review_states
+    WHERE package_id = ? AND document_id = ?`).get(id, REVIEW_DOCUMENT_ID) as Pick<ReviewState, 'page' | 'offset' | 'zoom' | 'zoomMode' | 'resourcesLaunchedAt'> | undefined;
   return {
-    ...(position ?? { page: 1, offset: 0, zoom: 100, resourcesLaunchedAt: null }),
+    ...(position ?? { page: 1, offset: 0, zoom: 100, zoomMode: 'auto' as const, resourcesLaunchedAt: null }),
     visitedPages: (db.prepare('SELECT page FROM review_visits WHERE package_id = ? AND document_id = ? ORDER BY page')
       .all(id, REVIEW_DOCUMENT_ID) as { page: number }[]).map(row => row.page),
   };
@@ -53,13 +53,15 @@ export function reviewOperations(db: Database.Database, now: () => string, syste
     saveReviewPosition: input => operation(() => db.transaction(() => {
       if (!input || !Number.isInteger(input.page) || input.page < 1 || input.page > 48
         || !Number.isFinite(input.offset) || input.offset < 0 || input.offset > 1
-        || !Number.isInteger(input.zoom) || input.zoom < 75 || input.zoom > 200 || input.zoom % 25 !== 0)
-        throw new ReviewFailure('VALIDATION', 'Choose physical page 1–48, a valid reading position and zoom 75–200%.');
+        || !Number.isInteger(input.zoom) || input.zoom < 25 || input.zoom > 200
+        || !['auto', 'manual'].includes(input.zoomMode))
+        throw new ReviewFailure('VALIDATION', 'Choose physical page 1–48, a valid reading position, zoom 25–200%, and automatic or manual sizing.');
       const previous = state(input.packageId);
-      if (previous.page === input.page && previous.offset === input.offset && previous.zoom === input.zoom) return previous;
+      if (previous.page === input.page && previous.offset === input.offset && previous.zoom === input.zoom
+        && previous.zoomMode === input.zoomMode) return previous;
       ensure(input.packageId);
-      db.prepare('UPDATE review_states SET page = ?, offset = ?, zoom = ? WHERE package_id = ? AND document_id = ?')
-        .run(input.page, input.offset, input.zoom, input.packageId, REVIEW_DOCUMENT_ID);
+      db.prepare('UPDATE review_states SET page = ?, offset = ?, zoom = ?, zoom_mode = ? WHERE package_id = ? AND document_id = ?')
+        .run(input.page, input.offset, input.zoom, input.zoomMode, input.packageId, REVIEW_DOCUMENT_ID);
       changed(input.packageId);
       return state(input.packageId);
     }).immediate()),

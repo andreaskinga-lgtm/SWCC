@@ -22,12 +22,16 @@ Complete or Incomplete state and any missing requirements. All sections stay
 accessible regardless of completion; use a click, Enter or Space to open one.
 Each individual section uses the same progress card, without the Open section action.
 
-In Standards Review, **100% zoom fits the PDF to the reader’s available width**.
-Widening the window gives the document more room while keeping the checklist a
-readable width; narrow windows place the PDF above the checklist. Zoom from 75%
-to 200% in 25-point steps relative to that fitted width. Resizing keeps your
-selected zoom, page and approximate reading passage. Saved zoom values use this
-same responsive baseline, and enlarged pages scroll inside the reader.
+In Standards Review, **Auto fits the PDF to the reader’s width up to a 100% ceiling**.
+The displayed percentage follows the available width until it reaches that
+ceiling; extra space then stays around the page. The checklist keeps a readable
+width, and narrow windows place the PDF above it. The zoom buttons switch to
+manual document sizing, increasing or decreasing the displayed percentage by
+10 points per click, clamped to the 25%-200% range. Manual sizing stays fixed when
+resizing; **Auto** restores responsive fitting with the 100% maximum.
+The mode, manual zoom, page and approximate reading passage are saved per year.
+At either zoom limit, the disabled control shows an unavailable cursor, not a
+loading cursor. Enlarged pages scroll inside the reader.
 The reader uses the remaining window height beneath the heading and toolbar.
 In narrow or very short windows, scroll the screen to reach the checklist and
 other controls; scroll inside the PDF to continue reading the document.

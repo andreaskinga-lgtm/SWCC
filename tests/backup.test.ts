@@ -461,7 +461,7 @@ test('full backup preserves all years and WAL records in a portable ZIP with ori
   pkg = imported.package;
   rmSync(source);
   value(await operations.recordReviewVisits({ packageId: pkg.id, pages: [2, 4, 48] }));
-  value(await operations.saveReviewPosition({ packageId: pkg.id, page: 48, offset: 0.25, zoom: 125 }));
+  value(await operations.saveReviewPosition({ packageId: pkg.id, page: 48, offset: 0.25, zoom: 125, zoomMode: 'manual' }));
   value(await operations.launchReviewResources(pkg.id));
   expect(value(await operations.getWorkflow(pkg.id)).steps.assessment.status).toBe('Completed');
   pkg = value(await operations.recordDeclaration({

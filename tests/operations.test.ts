@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { openApplication } from '../src/main/data/application.js';
 import Database from 'better-sqlite3';
 import type { Result } from '../src/shared/application.js';
+import { SOURCE_SET_ID } from '../src/shared/application.js';
+import { migrate } from '../src/main/data/migrations.js';
 
 function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.message);
@@ -358,7 +360,7 @@ test('review resumes per year and checks a section only after all mapped physica
   const first = value(await app.operations.createYear(2026));
   const second = value(await app.operations.createYear(2025));
   expect(value(await app.operations.getReview(first.id))).toMatchObject({
-    visitedPages: [], page: 1, offset: 0, zoom: 100,
+    visitedPages: [], page: 1, offset: 0, zoom: 100, zoomMode: 'auto',
     readiness: { ready: false, missing: expect.arrayContaining(['Review Code of Ethics.', 'Launch Other required resources in the default browser.']) },
   });
   let review = value(await app.operations.recordReviewVisits({ packageId: first.id, pages: [11, 15, 48] }));
@@ -366,12 +368,71 @@ test('review resumes per year and checks a section only after all mapped physica
   expect(review.resourcesAvailable).toBe(true);
   review = value(await app.operations.recordReviewVisits({ packageId: first.id, pages: [12, 13, 14] }));
   expect(review.readiness.sections.find(section => section.id === 'principle-ii')?.checked).toBe(true);
-  await app.operations.saveReviewPosition({ packageId: first.id, page: 15, offset: 0.375, zoom: 150 });
+  await app.operations.saveReviewPosition({ packageId: first.id, page: 15, offset: 0.375, zoom: 150, zoomMode: 'manual' });
   app.close();
   app = openApplication(root);
-  expect(value(await app.operations.getReview(first.id))).toMatchObject({ visitedPages: [11, 12, 13, 14, 15, 48], page: 15, offset: 0.375, zoom: 150 });
+  expect(value(await app.operations.getReview(first.id))).toMatchObject({ visitedPages: [11, 12, 13, 14, 15, 48], page: 15, offset: 0.375, zoom: 150, zoomMode: 'manual' });
+  const before = value(await app.operations.getState()).dataRevision;
+  const position = { packageId: first.id, page: 15, offset: 0.375, zoom: 150, zoomMode: 'auto' as const };
+  expect(value(await app.operations.saveReviewPosition(position))).toMatchObject(position);
+  expect(value(await app.operations.getState()).dataRevision).toBe(before + 1);
+  value(await app.operations.saveReviewPosition(position));
+  expect(value(await app.operations.getState()).dataRevision).toBe(before + 1);
+  // @ts-expect-error Validate malformed renderer IPC input at runtime.
+  const invalid = await app.operations.saveReviewPosition({ ...position, zoomMode: 'fit' });
+  expect(invalid).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
   expect(value(await app.operations.getReview(second.id))).toMatchObject({ visitedPages: [], page: 1, zoom: 100, resourcesAvailable: false });
   app.close();
+  app = openApplication(root);
+  expect(value(await app.operations.getReview(first.id))).toMatchObject(position);
+  app.close();
+});
+
+test.each([{ version: 8, zoom: 75, mode: 'manual' }, { version: 9, zoom: 75, mode: 'manual' },
+  { version: 10, zoom: 75, mode: 'manual' }, { version: 10, zoom: 100, mode: 'auto' },
+  { version: 11, zoom: 75, mode: 'manual' }, { version: 11, zoom: 100, mode: 'auto' },
+  { version: 11, zoom: 100, mode: 'manual' }])(
+  'review upgrades schema $version at $zoom% in $mode mode without losing saved progress', async ({ version, zoom: savedZoom, mode }) => {
+  const root = storage();
+  mkdirSync(resolve(root, 'dataset'));
+  const fixture = new Database(resolve(root, 'dataset/database.sqlite'));
+  const packageId = randomUUID();
+  const timestamp = '2026-12-01T17:00:00.000Z';
+  try {
+    migrate(fixture, version);
+    fixture.prepare(`INSERT INTO year_packages
+      (id, year, source_set_id, assessment_date, plan_date, created_at, updated_at)
+      VALUES (?, 2026, ?, '2026-12-01', '2026-12-01', ?, ?)`)
+      .run(packageId, SOURCE_SET_ID, timestamp, timestamp);
+    fixture.prepare(`INSERT INTO review_states
+      (package_id, document_id, page, offset, zoom, resources_launched_at)
+      VALUES (?, 'ethics-2018', 19, 0.25, ?, ?)`).run(packageId, savedZoom, timestamp);
+    if (version >= 11) fixture.prepare('UPDATE review_states SET zoom_mode = ? WHERE package_id = ?')
+      .run(mode, packageId);
+    for (const page of [2, 48]) {
+      fixture.prepare("INSERT INTO review_visits(package_id, document_id, page) VALUES (?, 'ethics-2018', ?)")
+        .run(packageId, page);
+    }
+    fixture.prepare('UPDATE app_metadata SET selected_package_id = ?, data_revision = 1 WHERE id = 1').run(packageId);
+  } finally { fixture.close(); }
+  const expected = { page: 19, offset: 0.25, zoom: savedZoom, zoomMode: mode,
+    visitedPages: [2, 48], resourcesLaunchedAt: timestamp, reviewRevision: 0 };
+  const app = openApplication(root);
+  try {
+    expect(value(await app.operations.getReview(packageId))).toMatchObject(expected);
+    expect(value(await app.operations.saveReviewPosition({ packageId, page: 19, offset: 0.25, zoom: 25, zoomMode: 'manual' })))
+      .toMatchObject({ ...expected, zoom: 25, zoomMode: 'manual' });
+    expect(value(await app.operations.saveReviewPosition({ packageId, page: 19, offset: 0.25, zoom: 35, zoomMode: 'manual' })))
+      .toMatchObject({ ...expected, zoom: 35, zoomMode: 'manual' });
+    for (const zoom of [0, 24, 25.5, 201, 225]) {
+      expect(await app.operations.saveReviewPosition({ packageId, page: 19, offset: 0.25, zoom, zoomMode: 'manual' }))
+        .toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+    }
+  } finally { app.close(); }
+  const reopened = openApplication(root);
+  try {
+    expect(value(await reopened.operations.getReview(packageId))).toMatchObject({ ...expected, zoom: 35, zoomMode: 'manual' });
+  } finally { reopened.close(); }
 });
 
 test('review resets reopen only Step 1; rereading, position, and browser success never invalidate it', async () => {
@@ -406,7 +467,7 @@ test('review resets reopen only Step 1; rereading, position, and browser success
   await app.operations.recordReviewVisits({ packageId: record.id, pages: [2, 48] });
   await app.operations.launchReviewResources(record.id);
   expect(value(await app.operations.getState()).dataRevision).toBe(savedRevision);
-  await app.operations.saveReviewPosition({ packageId: record.id, page: 40, offset: 0.2, zoom: 200 });
+  await app.operations.saveReviewPosition({ packageId: record.id, page: 40, offset: 0.2, zoom: 200, zoomMode: 'manual' });
   expect(value(await app.operations.getReview(record.id)).reviewRevision).toBe(0);
   review = value(await app.operations.resetReviewSection({ packageId: record.id, sectionId: 'principle-iv' }));
   expect(review.reviewRevision).toBe(1);
@@ -453,7 +514,7 @@ test.each([
   }
   if (reviewOnly || version >= 4) {
     value(await app.operations.recordReviewVisits({ packageId: record.id, pages: [2, 11, 48] }));
-    value(await app.operations.saveReviewPosition({ packageId: record.id, page: 48, offset: 0.25, zoom: 150 }));
+    value(await app.operations.saveReviewPosition({ packageId: record.id, page: 48, offset: 0.25, zoom: 150, zoomMode: 'manual' }));
     value(await app.operations.launchReviewResources(record.id));
     expect(value(await app.operations.resetReviewSection({ packageId: record.id, sectionId: 'ethics' })).reviewRevision).toBe(1);
   }

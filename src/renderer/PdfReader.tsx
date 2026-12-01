@@ -9,16 +9,17 @@ import './review.css';
 export function PdfReader({ operations, position, onPosition, onVisit }: {
   operations: DesktopOperations;
   position: ReviewPosition;
-  onPosition: (page: number, offset: number, zoom: number) => void;
+  onPosition: (page: number, offset: number, zoom: number, zoomMode: ReviewPosition['zoomMode']) => void;
   onVisit: (page: number) => void;
 }) {
-  const { page, zoom } = position;
+  const { page, zoom, zoomMode } = position;
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [renderedKey, setRenderedKey] = useState('');
   const [error, setError] = useState('');
   const [pageInput, setPageInput] = useState(String(page));
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
+  const [automaticZoom, setAutomaticZoom] = useState(0);
   const [retry, setRetry] = useState(0);
   const [activationError, setActivationError] = useState('');
   const [activationRetry, setActivationRetry] = useState(0);
@@ -26,8 +27,9 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderedSize = useRef<{ page: number; width: number; height: number; paddingTop: number } | null>(null);
   const current = useRef({ position, onPosition, onVisit, rendered: false });
-  const renderKey = `${page}-${zoom}-${width}`;
+  const renderKey = `${page}-${zoom}-${zoomMode}-${width}`;
   const rendered = renderedKey === renderKey;
+  const actualZoom = zoomMode === 'auto' ? automaticZoom : zoom;
   current.current = { position, onPosition, onVisit, rendered };
   useEffect(() => setPageInput(String(page)), [page]);
   useEffect(() => {
@@ -83,8 +85,10 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
     const element = canvas.current;
     void pdf.getPage(page).then(pdfPage => {
       if (cancelled) return;
-      const base = pdfPage.getViewport({ scale: 1 });
-      const scaled = pdfPage.getViewport({ scale: width / base.width * zoom / 100 });
+      const base = pdfPage.getViewport({ scale: 96 / 72 });
+      const fittedZoom = Math.min(100, width / base.width * 100);
+      setAutomaticZoom(fittedZoom);
+      const scaled = pdfPage.getViewport({ scale: 96 / 72 * (zoomMode === 'auto' ? fittedZoom : zoom) / 100 });
       const ratio = window.devicePixelRatio || 1;
       element.width = Math.ceil(scaled.width * ratio);
       element.height = Math.ceil(scaled.height * ratio);
@@ -98,11 +102,11 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
       });
       return renderTask.promise.then(() => {
         if (cancelled) return;
-        setRenderedKey(`${page}-${zoom}-${width}`);
+        setRenderedKey(`${page}-${zoom}-${zoomMode}-${width}`);
       });
     }).catch(failure => { if (!cancelled) setError(`Cannot render physical page ${page}: ${String(failure)}. Try again or select another page.`); });
     return () => { cancelled = true; renderTask?.cancel(); };
-  }, [pdf, page, zoom, width, retry]);
+  }, [pdf, page, zoom, zoomMode, width, retry]);
   useLayoutEffect(() => {
     if (!rendered || !viewport.current || !canvas.current) return;
     const root = viewport.current;
@@ -110,14 +114,14 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
     const paddingTop = parseFloat(getComputedStyle(root).paddingTop);
     const previous = renderedSize.current;
     const offset = current.current.position.offset;
-    const resized = previous?.page === page && previous.width !== width;
+    const resized = previous?.page === page && (previous.width !== width || previous.height !== height);
     // Keep the passage at the viewport's top, not a scaled copy of its fixed gutter.
     root.scrollTop = resized && offset > 0
       ? (offset - previous.paddingTop / previous.height) * height + paddingTop
       : offset * height;
     renderedSize.current = { page, width, height, paddingTop };
-    if (resized) current.current.onPosition(page, Math.min(1, root.scrollTop / height), zoom);
-  }, [rendered, page, zoom, width]);
+    if (resized) current.current.onPosition(page, Math.min(1, root.scrollTop / height), zoom, zoomMode);
+  }, [rendered, page, zoom, zoomMode, width]);
   useEffect(() => {
     const root = viewport.current;
     const element = canvas.current;
@@ -140,7 +144,7 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
     };
     const scroll = () => {
       if (!current.current.rendered) return;
-      current.current.onPosition(page, Math.min(1, root.scrollTop / element.getBoundingClientRect().height), zoom);
+      current.current.onPosition(page, Math.min(1, root.scrollTop / element.getBoundingClientRect().height), zoom, zoomMode);
       checkVisit();
     };
     const activeChanged = (value: boolean) => {
@@ -174,12 +178,16 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
       window.removeEventListener('focus', checkVisit);
       document.removeEventListener('visibilitychange', checkVisit);
     };
-  }, [rendered, page, zoom, operations, activationRetry]);
+  }, [rendered, page, zoom, zoomMode, operations, activationRetry]);
   const jump = (next: number) => {
     if (Number.isInteger(next) && next >= 1 && next <= 48) {
-      if (next !== page) current.current.onPosition(next, 0, zoom);
+      if (next !== page) current.current.onPosition(next, 0, zoom, zoomMode);
     }
     else setPageInput(String(page));
+  };
+  const changeZoom = (direction: -1 | 1) => {
+    const next = Math.round(actualZoom) + direction * 10;
+    current.current.onPosition(page, position.offset, Math.max(25, Math.min(200, next)), 'manual');
   };
   return <section className="pdf-reader" aria-label="Supplied ethics PDF reader">
     <div className="reader-toolbar">
@@ -192,9 +200,11 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
         <button className="reader-icon" aria-label="Next PDF page" disabled={page === 48} onClick={() => jump(page + 1)}><ChevronRight size={18} /></button>
       </div>
       <div className="toolbar-group">
-        <button className="reader-icon" aria-label="Zoom out" disabled={zoom <= 75} onClick={() => current.current.onPosition(page, position.offset, zoom - 25)}><Minus size={16} /></button>
-        <span aria-label="PDF zoom">{zoom}%</span>
-        <button className="reader-icon" aria-label="Zoom in" disabled={zoom >= 200} onClick={() => current.current.onPosition(page, position.offset, zoom + 25)}><Plus size={16} /></button>
+        <button className="reader-icon" aria-label="Zoom out" disabled={!rendered || actualZoom <= 25} onClick={() => changeZoom(-1)}><Minus size={16} /></button>
+        <span aria-label="PDF zoom">{actualZoom > 0 ? `${Math.round(actualZoom)}%` : '…'}</span>
+        <button className="reader-icon" aria-label="Zoom in" disabled={!rendered || actualZoom >= 200} onClick={() => changeZoom(1)}><Plus size={16} /></button>
+        <button className="reader-auto" aria-pressed={zoomMode === 'auto'} title="Automatically fit the PDF width, up to 100%."
+          onClick={() => current.current.onPosition(page, position.offset, zoom, 'auto')}>Auto</button>
       </div>
     </div>
     <div className="pdf-viewport" ref={viewport} style={{ height }} tabIndex={0} role="region" aria-label="PDF page viewport">
