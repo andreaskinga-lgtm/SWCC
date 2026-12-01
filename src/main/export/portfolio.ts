@@ -13,7 +13,7 @@ import { exportDestination } from './destination.js';
 import { validateEvidenceNames } from '../data/evidence-names.js';
 
 export interface PortfolioSystem {
-  chooseDestination: (suggestedName: string) => Promise<string | null>;
+  chooseDestination: (suggestedName: string, defaultPath?: string) => Promise<string | null>;
   openOutput?: (partialPath: string) => Writable;
 }
 export interface PortfolioSnapshot extends AnnualFormsSnapshot {

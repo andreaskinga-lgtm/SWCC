@@ -13,7 +13,7 @@ import { exportDestination } from './destination.js';
 import { validateEvidenceNames } from '../data/evidence-names.js';
 
 export interface FormsSystem {
-  chooseDestination(selection: { defaultName: string }): Promise<string | null>;
+  chooseDestination(selection: { defaultName: string; defaultPath?: string }): Promise<string | null>;
   readTemplate(): Uint8Array;
   readFont(): Uint8Array;
 }
