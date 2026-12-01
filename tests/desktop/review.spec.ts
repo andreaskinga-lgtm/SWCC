@@ -72,6 +72,147 @@ async function goTo(number: number, active = true) {
   await page.getByLabel('Physical PDF page', { exact: true }).press('Enter');
   await expect(page.getByRole('img', { name: `Supplied Code of Ethics, physical page ${number}`, exact: true })).toBeVisible();
 }
+async function readerGeometry() {
+  return page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
+    const canvas = root.querySelector('canvas')!;
+    const rect = canvas.getBoundingClientRect();
+    const viewport = root.getBoundingClientRect();
+    const style = getComputedStyle(root);
+    return {
+      pageWidth: rect.width,
+      pageHeight: rect.height,
+      usableWidth: root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      horizontalOverflow: root.scrollWidth - root.clientWidth,
+      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      passage: (viewport.top + root.clientTop - rect.top) / rect.height,
+      readerTop: viewport.top,
+      readerBottom: viewport.bottom,
+    };
+  });
+}
+async function resizeReader(width: number, height: number) {
+  await page.setViewportSize({ width, height });
+  const actual = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, focused: document.hasFocus() }));
+  const native = await desktop.evaluate(({ BrowserWindow, screen }) => {
+    const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('file:'))!;
+    return { bounds: window.getBounds(), content: window.getContentBounds(), display: screen.getDisplayMatching(window.getBounds()).workAreaSize };
+  });
+  console.log('Review controlled viewport', { requested: { width, height }, actual, native });
+  expect(actual).toMatchObject({ width, height, focused: true });
+  await expect(page.locator('canvas')).toBeVisible();
+}
+
+test('reader fits normal, wide and ultrawide viewports without stretching the checklist or other screens', async () => {
+  for (const width of [1440, 2200, 3200]) {
+    await resizeReader(width, 1000);
+    await expect.poll(async () => {
+      const geometry = await readerGeometry();
+      return Math.abs(geometry.pageWidth - geometry.usableWidth);
+    }).toBeLessThanOrEqual(1);
+    const geometry = await readerGeometry();
+    expect(geometry.horizontalOverflow).toBeLessThanOrEqual(1);
+    expect(geometry.documentOverflow).toBeLessThanOrEqual(1);
+    expect(geometry.pageHeight).toBeGreaterThan(geometry.readerBottom - geometry.readerTop);
+    expect(await page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Section checklist' }) }).evaluate(element => element.getBoundingClientRect().width)).toBe(290);
+    if (width === 2200) expect(geometry.pageWidth).toBeGreaterThan(1500);
+    if (width === 3200) expect(geometry.pageWidth).toBeGreaterThan(2500);
+  }
+  await page.getByRole('navigation').getByRole('button', { name: 'Year overview', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Year overview' })).toBeVisible();
+  await expect.poll(() => page.getByRole('main').evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(1500);
+});
+
+test('fit-relative zoom and the reading passage survive width and stacking transitions', async () => {
+  await resizeReader(1440, 800);
+  await goTo(19);
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('125%');
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
+    root.scrollTop = root.querySelector('canvas')!.getBoundingClientRect().height * 0.3;
+  });
+  await expect.poll(async () => (await review()).offset).toBeCloseTo(0.3, 2);
+  const original = await readerGeometry();
+  for (const width of [2200, 620, 1000, 1440]) {
+    await resizeReader(width, 800);
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('125%');
+    await expect.poll(async () => {
+      const geometry = await readerGeometry();
+      return Math.abs(geometry.pageWidth / geometry.usableWidth - 1.25);
+    }).toBeLessThan(0.002);
+    await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
+    expect((await readerGeometry()).documentOverflow).toBeLessThanOrEqual(1);
+    const horizontalScroll = await page.getByRole('region', { name: 'PDF page viewport' }).evaluate(root => {
+      root.scrollLeft = root.scrollWidth;
+      return root.scrollLeft;
+    });
+    expect(horizontalScroll).toBeGreaterThan(0);
+    if (width === 620) {
+      const checklistTop = await page.getByRole('heading', { name: 'Section checklist' }).evaluate(element => element.getBoundingClientRect().top);
+      expect(checklistTop).toBeGreaterThan((await readerGeometry()).readerBottom);
+    }
+  }
+});
+
+test('native maximize and restore retain the page and reading passage at fit width', async () => {
+  await goTo(14);
+  const viewport = page.getByRole('region', { name: 'PDF page viewport' });
+  await viewport.evaluate(root => { root.scrollTop = root.querySelector('canvas')!.getBoundingClientRect().height * 0.2; });
+  await expect.poll(async () => (await review()).offset).toBeCloseTo(0.2, 2);
+  const original = await readerGeometry();
+  for (const maximize of [true, false]) {
+    await desktop.evaluate(({ BrowserWindow }, maximize) => {
+      const reader = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('file:'))!;
+      if (maximize) reader.maximize();
+      else reader.unmaximize();
+    }, maximize);
+    await expect.poll(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())).toBe(maximize);
+    const native = await desktop.evaluate(({ BrowserWindow, screen }) => {
+      const reader = BrowserWindow.getAllWindows()[0];
+      return { bounds: reader.getBounds(), content: reader.getContentBounds(), display: screen.getDisplayMatching(reader.getBounds()).workAreaSize };
+    });
+    console.log('Review native window', { maximize, native, viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight, focused: document.hasFocus() })) });
+    await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('14');
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
+    await expect.poll(async () => Math.abs((await readerGeometry()).pageWidth - (await readerGeometry()).usableWidth)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => Math.abs((await readerGeometry()).passage - original.passage)).toBeLessThan(0.003);
+    if (maximize) expect((await readerGeometry()).pageWidth).toBeGreaterThan(original.pageWidth);
+    else expect((await readerGeometry()).pageWidth).toBeCloseTo(original.pageWidth, 0);
+  }
+});
+
+test('zoom retains its range and saved 100% reopens fitted to the new width', async () => {
+  await resizeReader(1440, 800);
+  await goTo(19);
+  for (const zoom of [75, 100, 125, 150, 175, 200]) {
+    await page.getByRole('button', { name: zoom === 75 ? 'Zoom out' : 'Zoom in', exact: true }).click();
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${zoom}%`);
+    await expect.poll(async () => {
+      const geometry = await readerGeometry();
+      return Math.abs(geometry.pageWidth / geometry.usableWidth - zoom / 100);
+    }).toBeLessThan(0.002);
+    if (zoom === 75) await expect(page.getByRole('button', { name: 'Zoom out', exact: true })).toBeDisabled();
+  }
+  await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeDisabled();
+  for (const zoom of [175, 150, 125, 100]) {
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText(`${zoom}%`);
+  }
+  await page.getByRole('navigation').getByRole('button', { name: 'Year overview', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Year overview' })).toBeVisible();
+  await expect.poll(async () => (await review()).zoom).toBe(100);
+  await page.setViewportSize({ width: 2200, height: 800 });
+  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
+  await expect(page.getByLabel('Physical PDF page', { exact: true })).toHaveValue('19');
+  await expect(page.getByLabel('PDF zoom', { exact: true })).toHaveText('100%');
+  await expect.poll(async () => {
+    const geometry = await readerGeometry();
+    return Math.abs(geometry.pageWidth - geometry.usableWidth);
+  }).toBeLessThanOrEqual(1);
+  expect((await readerGeometry()).pageWidth).toBeGreaterThan(1500);
+});
+
 for (const rejected of [false, true]) test(`reader activation ${rejected ? 'rejection' : 'failed Result'} is visible and retry resumes actual viewport tracking`, async () => {
   await desktop.evaluate(({ ipcMain }, rejectQuery) => {
     ipcMain.removeHandler('swcc:reader-active');
@@ -150,10 +291,16 @@ test('classic scrollbars do not repeatedly hide a rendered PDF page', { tag: '@p
     viewport.style.minHeight = '300px';
   });
   await goTo(14);
+  await expect.poll(async () => {
+    const geometry = await readerGeometry();
+    return Math.abs(geometry.pageWidth - geometry.usableWidth);
+  }).toBeLessThanOrEqual(1);
+  expect((await readerGeometry()).horizontalOverflow).toBeLessThanOrEqual(1);
   const stayedVisible = await page.getByRole('img', { name: 'Supplied Code of Ethics, physical page 14', exact: true }).evaluate(async element => {
-    for (let frame = 0; frame < 10; frame++) {
+    for (let frame = 0; frame < 30; frame++) {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      if ((element as HTMLCanvasElement).hidden) return false;
+      const canvas = element as HTMLCanvasElement;
+      if (canvas.hidden || !canvas.width || !canvas.height || !canvas.getBoundingClientRect().width) return false;
     }
     return true;
   });

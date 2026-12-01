@@ -691,7 +691,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       restart={restartFromUpdateNotice}
       dismiss={dismissUpdateNotice}
     />}
-    <main id="main-content" tabIndex={-1}>
+    <main id="main-content" className={screen === 'review' ? 'standards-review' : undefined} tabIndex={-1}>
       {state && !state.acknowledgedAt && <section className="storage-note" aria-labelledby="local-storage-title">
         <h2 id="local-storage-title">Your records stay on this device.</h2>
         <p>SWCC stores records and evidence under your OS user account. No account or cloud sync. Protect your portfolio with explicit backups; an annual export is not a full backup.</p>

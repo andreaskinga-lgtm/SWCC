@@ -23,10 +23,11 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
   const [activationRetry, setActivationRetry] = useState(0);
   const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const current = useRef({ position, onPosition, onVisit });
+  const renderedSize = useRef<{ page: number; width: number; height: number; paddingTop: number } | null>(null);
+  const current = useRef({ position, onPosition, onVisit, rendered: false });
   const renderKey = `${page}-${zoom}-${width}`;
   const rendered = renderedKey === renderKey;
-  current.current = { position, onPosition, onVisit };
+  current.current = { position, onPosition, onVisit, rendered };
   useEffect(() => setPageInput(String(page)), [page]);
   useEffect(() => {
     let disposed = false;
@@ -51,9 +52,13 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
   useEffect(() => {
     if (!viewport.current) return;
     const root = viewport.current;
-    const observer = new ResizeObserver(() => setWidth(root.clientWidth));
+    const measure = () => {
+      const style = getComputedStyle(root);
+      setWidth(Math.max(1, root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(root);
-    setWidth(root.clientWidth);
+    measure();
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
@@ -66,7 +71,7 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
     void pdf.getPage(page).then(pdfPage => {
       if (cancelled) return;
       const base = pdfPage.getViewport({ scale: 1 });
-      const scaled = pdfPage.getViewport({ scale: Math.min(700, Math.max(180, width - 48)) / base.width * zoom / 100 });
+      const scaled = pdfPage.getViewport({ scale: width / base.width * zoom / 100 });
       const ratio = window.devicePixelRatio || 1;
       element.width = Math.ceil(scaled.width * ratio);
       element.height = Math.ceil(scaled.height * ratio);
@@ -86,8 +91,19 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
     return () => { cancelled = true; renderTask?.cancel(); };
   }, [pdf, page, zoom, width, retry]);
   useLayoutEffect(() => {
-    if (rendered && viewport.current && canvas.current)
-      viewport.current.scrollTop = current.current.position.offset * canvas.current.getBoundingClientRect().height;
+    if (!rendered || !viewport.current || !canvas.current) return;
+    const root = viewport.current;
+    const height = canvas.current.getBoundingClientRect().height;
+    const paddingTop = parseFloat(getComputedStyle(root).paddingTop);
+    const previous = renderedSize.current;
+    const offset = current.current.position.offset;
+    const resized = previous?.page === page && previous.width !== width;
+    // Keep the passage at the viewport's top, not a scaled copy of its fixed gutter.
+    root.scrollTop = resized && offset > 0
+      ? (offset - previous.paddingTop / previous.height) * height + paddingTop
+      : offset * height;
+    renderedSize.current = { page, width, height, paddingTop };
+    if (resized) current.current.onPosition(page, Math.min(1, root.scrollTop / height), zoom);
   }, [rendered, page, zoom, width]);
   useEffect(() => {
     const root = viewport.current;
@@ -110,6 +126,7 @@ export function PdfReader({ operations, position, onPosition, onVisit }: {
         current.current.onVisit(page);
     };
     const scroll = () => {
+      if (!current.current.rendered) return;
       current.current.onPosition(page, Math.min(1, root.scrollTop / element.getBoundingClientRect().height), zoom);
       checkVisit();
     };
