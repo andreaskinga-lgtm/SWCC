@@ -4,7 +4,6 @@ import { BookOpen, Check, ClipboardList, Home, Layers, Settings as SettingsIcon,
 import type { AppState, DesktopOperations, EvidenceAttachment, Result, UpdateState, YearPackage } from '../shared/application.js';
 import { localDate } from '../shared/application.js';
 import { hasSubstantiveAssessmentContent } from '../shared/assessment.js';
-import { activityDateError } from '../shared/plan.js';
 import { DraftSession } from './draft-session.js';
 import { AssessmentScreen, Dialog } from './assessment-screen.js';
 import { PlanScreen } from './plan-screen.js';
@@ -217,9 +216,6 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
       setFocusedActivityId(null);
     }
   }, [screen]);
-  function hasInvalidActivityDate() {
-    return Boolean(session.getSnapshot().record?.activities.some(activity => activityDateError(activity)));
-  }
   const packageEvidence = pkg ? evidenceByPackage[pkg.id] ?? [] : [];
   const readableEvidenceActivityIds = new Set(packageEvidence
     .filter(entry => entry.integrity === 'readable').map(entry => entry.activityId));
@@ -313,12 +309,10 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
     setError(null);
     try { await flushEdits(); await work(); }
     catch (failure) {
-      if (!session.getSnapshot().error && !reviewSession.getSnapshot().error && !hasInvalidActivityDate()) {
+      if (!session.getSnapshot().error && !reviewSession.getSnapshot().error) {
         const message = failure instanceof Error ? failure.message : String(failure);
         setError(message);
         showFeedback({ title: 'Action could not be completed', message, kind: 'error' });
-      } else if (!session.getSnapshot().error && !reviewSession.getSnapshot().error) {
-        setError(failure instanceof Error ? failure.message : String(failure));
       }
     }
     finally { setBusy(false); }
@@ -545,7 +539,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
   function reportActivityError(message: string) {
     if (session.getSnapshot().error) return;
     setError(message);
-    if (!hasInvalidActivityDate()) showFeedback({ title: 'Activity record needs attention', message, kind: 'error' });
+    showFeedback({ title: 'Activity record needs attention', message, kind: 'error' });
   }
   function selectPlanActivity(id: string) {
     const intent = motion.beginIntent();
@@ -772,7 +766,6 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
         <p>Your unsaved edits remain visible. Navigation and close are blocked until saving succeeds. Copy your text elsewhere if recovery is needed.</p>
         <button onClick={retryDraftSave} disabled={busy}>Retry save</button>
       </section>}
-      {error && hasInvalidActivityDate() && <section className="error-panel" role="alert"><p>{error}</p></section>}
       {review.error && review.status === 'Not saved' && screen !== 'review' && <section className="error-panel" role="alert"><p>{review.error}</p>
         {review.status === 'Not saved' && <button disabled={busy} onClick={retryReviewSave}>Retry review save</button>}
       </section>}
@@ -817,7 +810,7 @@ export function App({ operations, prototypeOverview: Overview = OverviewContent 
           <div className="overview-column"><h2>Activities</h2><div className="activity-nodes">{pkg.activities.map(activity => <button type="button" key={activity.id}
             className={`activity-node${linkedActivityId === activity.id ? ' associated' : ''}`} data-activity-id={activity.id}
             aria-label={`Open activity ${activity.ref}: ${activity.title}`} onClick={() => activityEntry(activity.id)}>
-            <div><span className="goal-reference">{activity.ref}</span><span className="activity-state">{activity.status}</span></div><h3>{activity.title}</h3>
+            <div><span className="goal-reference">{activity.ref}</span></div><h3>{activity.title}</h3>
             <span className="goal-link-chips">{activity.goalIds.length ? pkg.goals.filter(goal => activity.goalIds.includes(goal.id)).map(goal => <span key={goal.id}>{goal.ref}</span>)
               : <small>No linked goal · supplementary</small>}</span>
           </button>)}

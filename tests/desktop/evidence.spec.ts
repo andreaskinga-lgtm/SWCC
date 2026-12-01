@@ -29,7 +29,7 @@ async function createActivity(title: string) {
   await page.getByRole('navigation').getByRole('button', { name: 'Development plan', exact: true }).click();
   await page.getByRole('button', { name: 'Add activity', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record an activity' });
-  await dialog.getByLabel('Activity title').fill(title);
+  await dialog.getByLabel('Learning Activity/Experience').fill(title);
   await dialog.getByRole('button', { name: 'Save activity', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 }
@@ -122,7 +122,7 @@ test('a committed import retains invalid edits visibly and correction saves agai
   }, source);
   const editor = page.getByRole('article', { name: 'Activity editor A1' });
   await editor.getByRole('button', { name: 'Import evidence file', exact: true }).click();
-  await editor.getByLabel('Activity title', { exact: true }).fill('');
+  await editor.getByLabel('Learning Activity/Experience', { exact: true }).fill('');
   await editor.getByLabel('Evidence notes').fill('Retain these notes beside the invalid title');
   await page.waitForTimeout(600);
   await desktop.evaluate(() => {
@@ -130,9 +130,9 @@ test('a committed import retains invalid edits visibly and correction saves agai
   });
   await expect(page.getByRole('article', { name: 'Evidence E1' })).toContainText('Readable');
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Not saved');
-  await expect(editor.getByLabel('Activity title', { exact: true })).toHaveValue('');
+  await expect(editor.getByLabel('Learning Activity/Experience', { exact: true })).toHaveValue('');
   await expect(editor.getByLabel('Evidence notes')).toHaveValue('Retain these notes beside the invalid title');
-  await editor.getByLabel('Activity title', { exact: true }).fill('Corrected activity title');
+  await editor.getByLabel('Learning Activity/Experience', { exact: true }).fill('Corrected activity title');
   await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
   const saved = await page.evaluate(() => window.swcc.getState());
   expect(saved).toMatchObject({ ok: true, value: { selectedPackage: {

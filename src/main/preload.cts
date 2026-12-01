@@ -51,7 +51,6 @@ const operations: DesktopOperations = {
   deleteActivity: input => invoke('swcc:delete-activity', input),
   deleteYear: input => invoke('swcc:delete-year', input),
   getPlanReadiness: id => invoke('swcc:get-plan-readiness', id),
-  openEvidenceLink: input => invoke('swcc:open-evidence-link', input),
   getEvidence: id => invoke('swcc:get-evidence', id),
   importEvidence: input => invoke('swcc:import-evidence', input),
   replaceEvidence: input => invoke('swcc:replace-evidence', input),

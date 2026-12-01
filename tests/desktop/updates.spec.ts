@@ -308,7 +308,7 @@ for (const kind of ['activity', 'goal'] as const) test(`an unfinished ${kind} bl
   await page.getByRole('navigation').getByRole('button', { name: kind === 'activity' ? 'Development plan' : 'Self-assessment', exact: true }).click();
   await page.getByRole('button', { name: kind === 'activity' ? 'Add activity' : 'Add goal', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: kind === 'activity' ? 'Record an activity' : 'Add a learning goal', exact: true });
-  const title = dialog.getByLabel(kind === 'activity' ? 'Activity title' : 'Goal title', { exact: true });
+  const title = dialog.getByLabel(kind === 'activity' ? 'Learning Activity/Experience' : 'Goal title', { exact: true });
   await title.fill(`Keep this unfinished ${kind}`);
   expect(await page.evaluate(() => window.swcc.restartToUpdate())).toEqual({ ok: true, value: undefined });
   await expectActionFeedback(page, 'Finish or deliberately dismiss');

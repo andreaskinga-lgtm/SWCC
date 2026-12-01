@@ -95,7 +95,7 @@ test('the development-plan overview action matches self-assessment spacing with 
   await page.getByRole('button', { name: 'View development plan', exact: true }).click();
   await page.getByRole('button', { name: 'Add activity', exact: true }).click();
   const activity = page.getByRole('dialog', { name: 'Record an activity' });
-  await activity.getByLabel('Activity title', { exact: true }).fill('Existing learning activity');
+  await activity.getByLabel('Learning Activity/Experience', { exact: true }).fill('Existing learning activity');
   await activity.getByRole('button', { name: 'Save activity', exact: true }).click();
   await expect(activity).not.toBeVisible();
   await showOverview();

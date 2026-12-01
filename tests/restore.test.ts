@@ -495,8 +495,8 @@ test.each(['fresh installation', 'populated replacement'])('%s reproduces all st
   if (imported.cancelled) throw new Error('Unexpected cancellation');
   pkg = imported.package;
   pkg = value(await operations.updateActivity({ packageId: pkg.id, activityId: pkg.activities[0].id, expectedRevision: pkg.contentRevision,
-    status: 'Completed', completionDate: '2024-12-30', goalIds: pkg.goals.map(goal => goal.id),
-    evidenceLinks: ['https://example.org/évidence'], applicationToPractice: 'Apply consultation in practice' }));
+    goalIds: pkg.goals.map(goal => goal.id),
+    evidenceDescription: 'https://example.org/évidence', applicationToPractice: 'Apply consultation in practice' }));
   pkg = value(await operations.saveDraft({ packageId: pkg.id, expectedRevision: pkg.contentRevision,
     draft: { assessmentDate: '2023-12-31', planDate: '2025-01-01', strengths: 'Known strengths',
       peerFeedback: 'Not applicable', learningNeeds: 'Known learning needs', annualStandards: ['code-of-ethics'] } }));
@@ -590,14 +590,23 @@ test('an archive with exhausted stable reference counters is rejected rather tha
   await f.unchanged();
 });
 
-test('completed activity dates are validated as real date-only values even when archive hashes are correct', async () => {
+test('removed activity dates and separate links do not block inspection or appear in restored activity content', async () => {
   const f = await fixture();
-  f.tamperDatabase("UPDATE learning_activities SET status = 'Completed', completion_date = '2024-02-30'");
+  f.tamperDatabase(`UPDATE learning_activities SET status = 'Completed', completion_date = '2024-02-30',
+    description = 'Removed description', evidence_links = '["file:///records"]',
+    evidence_description = 'Retained notes', application_to_practice = 'Retained reflection'`);
   await f.save();
-  const result = await f.operations.inspectFullBackup();
-  if (result.ok) await f.operations.cancelRestorePreview();
-  expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/date/i) } });
-  await f.unchanged();
+  const inspected = value(await f.operations.inspectFullBackup());
+  if (inspected.cancelled) throw new Error('Unexpected cancellation');
+  value(await f.operations.replaceFullDataset({ previewId: inspected.preview.id, confirmed: true }));
+  const restored = value(await f.operations.openYear(f.pkg.id));
+  expect(restored.activities[0]).toMatchObject({
+    evidenceDescription: 'Retained notes', applicationToPractice: 'Retained reflection',
+    goalIds: f.pkg.activities[0].goalIds,
+  });
+  for (const removed of ['description', 'status', 'completionDate', 'evidenceLinks'])
+    expect(restored.activities[0]).not.toHaveProperty(removed);
+  expect(value(await f.operations.getEvidence(f.pkg.id))).toMatchObject([{ integrity: 'readable' }]);
 });
 
 test('undeclared database evidence ownership cannot be hidden behind a valid ZIP inventory', async () => {
@@ -644,7 +653,6 @@ test.each([
   ["UPDATE app_metadata SET last_backup_revision = 999, last_backup_at = '2026-10-31T12:00:00.000Z'", /backup.*revision/i],
   ["UPDATE year_packages SET declaration_recorded_at = NULL WHERE declaration_date IS NOT NULL", /declaration/i],
   ["UPDATE learning_goals SET updated_at = 'not-an-instant'", /timestamp/i],
-  ["UPDATE learning_activities SET evidence_links = '[\"file:///records\"]'", /evidence link/i],
 ])('malformed persisted metadata and relationships are rejected: %s', async (sql, cause) => {
   const f = await fixture();
   f.tamperDatabase(sql);
@@ -723,7 +731,6 @@ test.each([
   ['missing metadata', 'DELETE FROM app_metadata'],
   ['unsafe evidence path', "UPDATE evidence_attachments SET managed_path = '../outside.txt'"],
   ['unsafe assigned filename', "UPDATE evidence_attachments SET original_filename = 'CON.txt'"],
-  ['future completion', "UPDATE learning_activities SET status = 'Completed', completion_date = '9999-12-31'"],
 ] as const)('hash-correct database with %s is rejected', async (_kind, sql) => {
   const f = await fixture();
   f.tamperDatabase(sql);
@@ -876,7 +883,7 @@ test('a genuine completed annual package and declaration remain valid in the pre
   pkg = value(await operations.createGoal({ packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Goal' }));
   pkg = value(await operations.createActivity({
     packageId: pkg.id, expectedRevision: pkg.contentRevision, title: 'Completed consultation',
-    goalIds: [pkg.goals[0].id], status: 'Completed', completionDate: '2024-12-01',
+    goalIds: [pkg.goals[0].id],
     evidenceDescription: 'Consultation notes', applicationToPractice: 'Applied the learning',
   }));
   value(await operations.recordReviewVisits({ packageId: pkg.id, pages: Array.from({ length: 48 }, (_, i) => i + 1) }));

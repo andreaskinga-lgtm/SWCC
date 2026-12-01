@@ -34,17 +34,14 @@ function samplePackage(year: number): YearPackage {
     ],
     activities: [
       { id: `${id}-a1`, packageId: id, ref: 'A1', title: 'Reflective supervision workshop',
-        description: 'A practical workshop on preparing for supervision.', status: 'Completed',
-        completionDate: today, evidenceDescription: 'Workshop attendance and my learning notes.',
-        evidenceLinks: [], applicationToPractice: 'I now bring one focused question to each supervision meeting.',
+        evidenceDescription: 'Workshop attendance and my learning notes.',
+        applicationToPractice: 'I now bring one focused question to each supervision meeting.',
         goalIds: [`${id}-g1`, `${id}-g3`], createdAt: now, updatedAt: now },
       { id: `${id}-a2`, packageId: id, ref: 'A2', title: 'Documentation peer discussion',
-        description: 'Compare approaches to clear, purposeful documentation.', status: 'In Progress',
-        completionDate: '', evidenceDescription: '', evidenceLinks: [], applicationToPractice: '',
+        evidenceDescription: '', applicationToPractice: '',
         goalIds: [`${id}-g2`], createdAt: now, updatedAt: now },
       { id: `${id}-a3`, packageId: id, ref: 'A3', title: 'Community practice reading',
-        description: 'Supplementary reading and reflection.', status: 'Planned',
-        completionDate: '', evidenceDescription: '', evidenceLinks: [], applicationToPractice: '',
+        evidenceDescription: '', applicationToPractice: '',
         goalIds: [], createdAt: now, updatedAt: now },
     ],
   };
@@ -178,18 +175,17 @@ export function createPrototypeOperations() {
       await waitForSave();
       const pkg = record(input.packageId);
       pkg.activities.push({ id: crypto.randomUUID(), packageId: pkg.id, ref: `A${++counters.get(pkg.id)!.activity}`,
-        title: input.title, description: input.description ?? '', status: input.status ?? 'Planned',
-        completionDate: input.completionDate ?? '', evidenceDescription: input.evidenceDescription ?? '',
-        evidenceLinks: input.evidenceLinks ?? [], applicationToPractice: input.applicationToPractice ?? '',
+        title: input.title, evidenceDescription: input.evidenceDescription ?? '',
+        applicationToPractice: input.applicationToPractice ?? '',
         goalIds: input.goalIds ?? [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       return touch(pkg, ['plan']);
     },
-    updateActivity: async ({ packageId, activityId, title, description, status, completionDate,
-      evidenceDescription, evidenceLinks, applicationToPractice, goalIds }) => {
+    updateActivity: async ({ packageId, activityId, title,
+      evidenceDescription, applicationToPractice, goalIds }) => {
       await waitForSave();
       const pkg = record(packageId);
-      const fields = Object.fromEntries(Object.entries({ title, description, status, completionDate,
-        evidenceDescription, evidenceLinks, applicationToPractice, goalIds }).filter(([, value]) => value !== undefined));
+      const fields = Object.fromEntries(Object.entries({ title,
+        evidenceDescription, applicationToPractice, goalIds }).filter(([, value]) => value !== undefined));
       Object.assign(pkg.activities.find(activity => activity.id === activityId)!, fields,
         { updatedAt: new Date().toISOString() });
       return touch(pkg, ['plan']);
@@ -241,7 +237,7 @@ export function createPrototypeOperations() {
     createFullBackup: unavailable, cancelFullBackup: unavailable,
     inspectFullBackup: unavailable, cancelRestorePreview: unavailable, replaceFullDataset: unavailable,
     exportForms: unavailable, exportPortfolio: unavailable, cancelPortfolioExport: unavailable,
-    openEvidenceLink: unavailable, importEvidence: unavailable, replaceEvidence: unavailable,
+    importEvidence: unavailable, replaceEvidence: unavailable,
     removeEvidence: unavailable, previewEvidence: unavailable, openEvidence: unavailable,
   };
   return { operations, getSnapshot: () => snapshot,

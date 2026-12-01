@@ -42,14 +42,9 @@ export interface Goal {
   createdAt: string;
   updatedAt: string;
 }
-export type ActivityStatus = 'Planned' | 'In Progress' | 'Completed';
 export interface ActivityFields {
   title: string;
-  description: string;
-  status: ActivityStatus;
-  completionDate: string;
   evidenceDescription: string;
-  evidenceLinks: string[];
   applicationToPractice: string;
   goalIds: string[];
 }
@@ -222,7 +217,6 @@ export interface ApplicationOperations extends ReviewOperations {
   deleteActivity(input: DeleteActivity): Promise<Result<YearPackage>>;
   deleteYear(input: DeleteYear): Promise<Result<AppState>>;
   getPlanReadiness(packageId: string): Promise<Result<import('./plan.js').PlanReadiness>>;
-  openEvidenceLink(input: { packageId: string; activityId: string; url: string }): Promise<Result<void>>;
   getEvidence(packageId: string): Promise<Result<EvidenceAttachment[]>>;
   importEvidence(input: EvidenceRequest): Promise<Result<EvidenceImportOutcome>>;
   replaceEvidence(input: ReplaceEvidenceRequest): Promise<Result<EvidenceImportOutcome>>;
