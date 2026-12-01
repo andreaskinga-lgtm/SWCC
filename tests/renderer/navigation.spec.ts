@@ -47,7 +47,7 @@ test('plain page headings replace slogans while useful prompts and warnings rema
   await expect(forms.getByRole('button', { name: 'Export draft PDF', exact: true })).toBeEnabled();
   await forms.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-  await page.getByRole('navigation').getByRole('button', { name: 'Standards Review', exact: true }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Review', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Standards review', level: 1, exact: true })).toBeVisible();
   await expect(page.locator('.page-heading')).toContainText('Code of Ethics and Standards of Practice');
 });
@@ -119,7 +119,7 @@ for (const viewport of [
     }
     const destinations = [
       { name: 'Year overview', heading: 'Year overview' },
-      { name: 'Standards Review', heading: 'Standards review' },
+      { name: 'Review', heading: 'Standards review' },
       { name: 'Self-assessment', heading: 'Self-assessment' },
       { name: 'Development plan', heading: 'Development plan' },
       { name: 'All years', heading: 'Your year packages' },
